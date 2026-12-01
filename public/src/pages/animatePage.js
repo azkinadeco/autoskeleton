@@ -24,13 +24,15 @@ import {
 const prefersReducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const state = {
-  engineMode: 'autosprite', // 'autosprite' | 'local'
+  provider: 'autosprite', // 'autosprite' | 'hf_free' | 'spriterrific' | 'spritecook' | 'comfy' | 'local'
+  engineMode: 'autosprite', // 'autosprite' (AI sheet player) | 'local' (2D offline)
   charName: 'bloody_charlotte',
   viewDirection: 'front',
   characterType: 'humanoid',
   renderMode: 'hybrid_mesh',
   pixelArt: false,
   workspace: null,
+  freeAiMod: null,
 
   // Base static sprite (used in AutoSprite mode & for upload)
   spriteCanvas: null,
@@ -78,11 +80,37 @@ const el = {
   backdropSwitcher: document.getElementById('backdropSwitcher'),
   lblActiveChar: document.getElementById('lblActiveChar'),
 
-  // Engine switcher
-  btnEngineAutoSprite: document.getElementById('btnEngineAutoSprite'),
-  btnEngineLocal: document.getElementById('btnEngineLocal'),
+  // Provider selector & panels
+  selProvider: document.getElementById('selProvider'),
   panelAutoSprite: document.getElementById('panelAutoSprite'),
+  panelHfFree: document.getElementById('panelHfFree'),
+  panelSpriteApi: document.getElementById('panelSpriteApi'),
+  panelComfy: document.getElementById('panelComfy'),
   panelLocal: document.getElementById('panelLocal'),
+
+  // HF Free AI UI
+  selHfSpace: document.getElementById('selHfSpace'),
+  selHfKind: document.getElementById('selHfKind'),
+  inpHfPrompt: document.getElementById('inpHfPrompt'),
+  inpHfToken: document.getElementById('inpHfToken'),
+  btnSaveHfToken: document.getElementById('btnSaveHfToken'),
+  btnGenerateHf: document.getElementById('btnGenerateHf'),
+  lblHfStatus: document.getElementById('lblHfStatus'),
+
+  // Spriterrific / SpriteCook UI
+  lblSpriteApiTitle: document.getElementById('lblSpriteApiTitle'),
+  inpExtApiKey: document.getElementById('inpExtApiKey'),
+  btnSaveExtKey: document.getElementById('btnSaveExtKey'),
+  selExtKind: document.getElementById('selExtKind'),
+  inpExtPrompt: document.getElementById('inpExtPrompt'),
+  btnGenerateExt: document.getElementById('btnGenerateExt'),
+  lblExtStatus: document.getElementById('lblExtStatus'),
+  lnkExtSignup: document.getElementById('lnkExtSignup'),
+
+  // ComfyUI UI
+  inpComfyUrl: document.getElementById('inpComfyUrl'),
+  btnCheckComfy: document.getElementById('btnCheckComfy'),
+  lblComfyStatus: document.getElementById('lblComfyStatus'),
 
   // Quota & AutoSprite AI UI
   topQuotaPill: document.getElementById('topQuotaPill'),
@@ -203,40 +231,185 @@ el.inpQuotaMax.addEventListener('change', () => {
 });
 el.btnRefreshQuota.addEventListener('click', refreshQuota);
 
-// ---- Engine Mode Switcher ----
-async function setEngineMode(mode) {
-  state.engineMode = mode;
-  const isAs = mode === 'autosprite';
-  el.btnEngineAutoSprite.classList.toggle('active', isAs);
-  el.btnEngineLocal.classList.toggle('active', !isAs);
-  el.panelAutoSprite.classList.toggle('hidden', !isAs);
-  el.panelLocal.classList.toggle('hidden', isAs);
+// ---- Multi-Provider Switcher (Lazy-loads freeAiProviders & local engine on demand!) ----
+async function getFreeAiMod() {
+  if (!state.freeAiMod) {
+    state.freeAiMod = await import('../utils/freeAiProviders.js');
+  }
+  return state.freeAiMod;
+}
 
-  if (isAs) {
+function loadAiSheetIntoPlayer(res) {
+  const sheetImg = new Image();
+  sheetImg.crossOrigin = 'anonymous';
+  sheetImg.onload = () => {
+    state.asSheetImg = sheetImg;
+    state.asFrameIdx = 0;
+    const aspect = sheetImg.naturalWidth / Math.max(1, sheetImg.naturalHeight);
+    if (res.cols && res.rows) {
+      state.asCols = res.cols;
+      state.asRows = res.rows;
+    } else if (aspect > 2.2) {
+      state.asCols = Math.max(4, Math.round(aspect));
+      state.asRows = 1;
+    } else {
+      state.asCols = 5;
+      state.asRows = 5;
+    }
+    el.selAsCols.value = String(state.asCols);
+    el.selAsRows.value = String(state.asRows);
+    el.asSheetControlsCard.classList.remove('hidden');
+    syncTimelineEnabled(true);
+    const asResult = {
+      pngUrl: res.pngUrl,
+      jsonUrl: res.jsonUrl || '',
+      gifUrl: res.gifUrl || '',
+      urls: res.urls || [res.pngUrl],
+      cols: state.asCols,
+      rows: state.asRows,
+      fps: state.asFps,
+      kind: res.kind || 'attack',
+      provider: res.provider || state.provider,
+    };
+    state.workspace = { ...(state.workspace || {}), asResult };
+    saveWorkspaceState(state.workspace);
+    drawAsFrame();
+    state.playing = true;
+    el.btnPlayPause.textContent = 'Pause';
+    startLoop();
+  };
+  sheetImg.src = res.pngUrl.startsWith('data:') ? res.pngUrl : proxiedAssetUrl(res.pngUrl);
+}
+
+async function setProvider(prov) {
+  state.provider = prov;
+  state.engineMode = prov === 'local' ? 'local' : 'autosprite';
+
+  el.panelAutoSprite.classList.toggle('hidden', prov !== 'autosprite');
+  el.panelHfFree.classList.toggle('hidden', prov !== 'hf_free');
+  el.panelSpriteApi.classList.toggle('hidden', prov !== 'spriterrific' && prov !== 'spritecook');
+  el.panelComfy.classList.toggle('hidden', prov !== 'comfy');
+  el.panelLocal.classList.toggle('hidden', prov !== 'local');
+
+  if (prov === 'spriterrific' || prov === 'spritecook') {
+    const mod = await getFreeAiMod();
+    const isSt = prov === 'spriterrific';
+    el.lblSpriteApiTitle.textContent = isSt ? 'Spriterrific API (~500 cr gratis)' : 'SpriteCook API (40 cr/bln gratis)';
+    el.inpExtApiKey.value = mod.getProviderKey(prov);
+    el.lnkExtSignup.href = isSt ? 'https://spriterrific.com' : 'https://spritecook.ai';
+  } else if (prov === 'hf_free') {
+    const mod = await getFreeAiMod();
+    el.inpHfToken.value = mod.getProviderKey('hf');
+  } else if (prov === 'comfy') {
+    const mod = await getFreeAiMod();
+    el.inpComfyUrl.value = mod.getProviderKey('comfy');
+  }
+
+  if (prov === 'local') {
+    el.asSheetControlsCard.classList.add('hidden');
+    el.viewportHint.textContent = 'Memuat engine lokal (gratis)...';
+    await ensureLocalEngine();
+    syncTimelineEnabled(true);
+    forceRedrawLocal();
+    if (state.playing) startLoop();
+  } else {
     if (state.asSheetImg) {
+      el.asSheetControlsCard.classList.remove('hidden');
       syncTimelineEnabled(true);
-      el.viewportHint.textContent = 'Memutar Sprite Sheet hasil AutoSprite AI';
       drawAsFrame();
       if (state.playing) startLoop();
     } else {
       stopLoop();
       syncTimelineEnabled(false);
       drawStaticSprite();
-      el.viewportHint.textContent = (getSavedApiKey() || state.hasServerKey)
-        ? 'Pilih gerakan lalu klik Generate via AutoSprite AI'
-        : 'Tempel API key vspk_... di kiri untuk AutoSprite AI, atau klik Lokal (Gratis)';
+      el.viewportHint.textContent = prov === 'hf_free'
+        ? 'Klik Generate Gratis (HF → 5×5 Sheet) untuk membuat animasi AI gratis!'
+        : prov === 'autosprite'
+          ? ((getSavedApiKey() || state.hasServerKey) ? 'Pilih gerakan lalu klik Generate via AutoSprite AI' : 'Tempel API key vspk_... di kiri atau ganti engine ke Hugging Face Gratis')
+          : 'Isi API key / server di kiri lalu klik Generate';
     }
-  } else {
-    el.viewportHint.textContent = 'Memuat engine lokal (gratis)...';
-    await ensureLocalEngine();
-    syncTimelineEnabled(true);
-    forceRedrawLocal();
-    if (state.playing) startLoop();
   }
 }
 
-el.btnEngineAutoSprite.addEventListener('click', () => setEngineMode('autosprite'));
-el.btnEngineLocal.addEventListener('click', () => setEngineMode('local'));
+el.selProvider?.addEventListener('change', () => setProvider(el.selProvider.value));
+
+// HF Free AI handlers
+el.btnSaveHfToken?.addEventListener('click', async () => {
+  const mod = await getFreeAiMod();
+  mod.setProviderKey('hf', el.inpHfToken.value);
+  el.lblHfStatus.textContent = 'Token Hugging Face tersimpan di browser ini.';
+});
+
+el.btnGenerateHf?.addEventListener('click', async () => {
+  if (!state.spriteCanvas) return;
+  const mod = await getFreeAiMod();
+  el.btnGenerateHf.disabled = true;
+  try {
+    const res = await mod.generateViaHuggingFace({
+      spriteCanvas: state.spriteCanvas,
+      spaceKey: el.selHfSpace.value,
+      kind: el.selHfKind.value,
+      prompt: el.inpHfPrompt.value,
+      hfToken: mod.getProviderKey('hf'),
+      onProgress: (m) => { el.lblHfStatus.textContent = m; el.viewportHint.textContent = m; },
+    });
+    loadAiSheetIntoPlayer(res);
+    el.lblHfStatus.textContent = 'Berhasil! Sprite Sheet 5×5 transparan siap diputar & di-Export!';
+    el.viewportHint.textContent = 'Hasil Hugging Face AI (5×5) siap — klik Export → untuk unduh PNG';
+  } catch (e) {
+    el.lblHfStatus.textContent = 'Info: ' + e.message;
+    el.viewportHint.textContent = e.message;
+  } finally {
+    el.btnGenerateHf.disabled = false;
+  }
+});
+
+// Spriterrific / SpriteCook handlers
+el.btnSaveExtKey?.addEventListener('click', async () => {
+  const mod = await getFreeAiMod();
+  mod.setProviderKey(state.provider, el.inpExtApiKey.value);
+  el.lblExtStatus.textContent = 'API key tersimpan di browser ini.';
+});
+
+el.btnGenerateExt?.addEventListener('click', async () => {
+  if (!state.spriteCanvas) return;
+  const mod = await getFreeAiMod();
+  mod.setProviderKey(state.provider, el.inpExtApiKey.value);
+  el.btnGenerateExt.disabled = true;
+  try {
+    const res = await mod.generateViaSpriteApi({
+      provider: state.provider,
+      apiKey: el.inpExtApiKey.value,
+      spriteCanvas: state.spriteCanvas,
+      kind: el.selExtKind.value,
+      prompt: el.inpExtPrompt.value,
+      isHumanoid: state.characterType !== 'creature',
+      onProgress: (m) => { el.lblExtStatus.textContent = m; el.viewportHint.textContent = m; },
+    });
+    loadAiSheetIntoPlayer(res);
+    el.lblExtStatus.textContent = 'Berhasil! Sprite Sheet siap diputar & di-Export.';
+    el.viewportHint.textContent = 'Hasil AI siap — klik Export → untuk unduh';
+  } catch (e) {
+    el.lblExtStatus.textContent = 'Gagal: ' + e.message;
+    el.viewportHint.textContent = 'Gagal: ' + e.message;
+  } finally {
+    el.btnGenerateExt.disabled = false;
+  }
+});
+
+// ComfyUI handler
+el.btnCheckComfy?.addEventListener('click', async () => {
+  const mod = await getFreeAiMod();
+  const url = el.inpComfyUrl.value.trim() || 'http://127.0.0.1:8188';
+  mod.setProviderKey('comfy', url);
+  el.lblComfyStatus.textContent = `Mengecek ${url}...`;
+  try {
+    await mod.checkComfyStatus(url);
+    el.lblComfyStatus.textContent = `Terhubung ke ComfyUI (${url})! Generate video Wan/LTX lalu klik tombol Ekstraktor di bawah.`;
+  } catch {
+    el.lblComfyStatus.textContent = `ComfyUI belum aktif di ${url}. Jalankan ComfyUI lokal atau Google Colab terlebih dahulu.`;
+  }
+});
 
 // ---- Static Sprite & AutoSprite Sheet Player ----
 function drawStaticSprite() {

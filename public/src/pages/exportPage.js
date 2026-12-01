@@ -60,9 +60,10 @@ function showAsExport(asRes) {
   el.exportPreviewCanvas.classList.add('hidden');
   el.asExportPreviewImg.classList.remove('hidden');
 
-  el.lblAsExportInfo.textContent = `Gerakan: ${asRes.kind || 'custom'} • Grid ${asRes.cols || 5}×${asRes.rows || 5}`;
+  el.lblAsExportInfo.textContent = `Provider: ${asRes.provider || 'AI'} • Gerakan: ${asRes.kind || 'custom'} • Grid ${asRes.cols || 5}×${asRes.rows || 5}`;
   el.asExportPreviewImg.src = proxiedAssetUrl(asRes.pngUrl);
   el.lnkAsPng.href = asRes.pngUrl;
+  el.lnkAsPng.download = `${state.charName}_${asRes.kind || 'ai'}_${asRes.cols || 5}x${asRes.rows || 5}.png`;
   if (asRes.jsonUrl) {
     el.lnkAsJson.href = asRes.jsonUrl;
     el.lnkAsJson.classList.remove('hidden');

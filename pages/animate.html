@@ -23,7 +23,7 @@
         <a class="tab-btn active" href="./animate.html" aria-current="page">2. Animate</a>
         <a class="tab-btn" href="./export.html" id="navExportLink">3. Export</a>
         <a class="tab-btn" href="./pivot.html">Fix Pivot</a>
-        <a class="tab-btn" href="./ai.html">AI &amp; Video</a>
+        <a class="tab-btn" href="./ai.html">Video → Sheet</a>
       </nav>
 
       <div class="topbar-actions">
@@ -37,19 +37,26 @@
 
     <main class="studio-grid">
       <aside class="panel panel-left">
-        <!-- Active Character + Engine Selector -->
+        <!-- Active Character + Clean Provider Selector -->
         <section class="card">
           <div class="card-head">
             <h3 id="lblActiveChar">Karakter</h3>
             <a class="btn btn-ghost btn-xs" href="./index.html">Ganti</a>
           </div>
-          <div class="type-pill-bar full" role="group" aria-label="Pilih Engine Animasi">
-            <button class="type-pill active" id="btnEngineAutoSprite" type="button" title="Hasil frame-by-frame AI asli seperti Contoh 2">AutoSprite AI</button>
-            <button class="type-pill" id="btnEngineLocal" type="button" title="Preview cepat gratis offline (0 kredit)">Lokal (Gratis)</button>
+          <div class="field-group" style="margin-bottom:0">
+            <label for="selProvider">Pilih Engine / API Animasi</label>
+            <select id="selProvider">
+              <option value="autosprite" selected>AutoSprite AI (API Key + Kuota %)</option>
+              <option value="hf_free">Hugging Face AI — Gratis (LTX / Wan 2.1)</option>
+              <option value="spriterrific">Spriterrific API (~500 cr gratis)</option>
+              <option value="spritecook">SpriteCook API (40 cr/bln gratis)</option>
+              <option value="comfy">ComfyUI Lokal / Colab (Unlimited)</option>
+              <option value="local">Lokal Instant (Gratis 0 Detik)</option>
+            </select>
           </div>
         </section>
 
-        <!-- AUTOSPRITE AI ENGINE PANEL (0% CPU Mesh Lag!) -->
+        <!-- 1. AUTOSPRITE AI PANEL -->
         <div id="panelAutoSprite">
           <section class="card">
             <div class="card-head">
@@ -110,30 +117,116 @@
               <span>Karakter Humanoid</span>
             </label>
             <button class="btn btn-primary btn-block" id="btnGenerateAs" type="button">Generate via AutoSprite AI</button>
-            <div class="muted" id="lblAsStatus" aria-live="polite">Hasil akan langsung diputar di stage (gaya 5×5 seperti Contoh 2).</div>
+            <div class="muted" id="lblAsStatus" aria-live="polite">Hasil akan langsung diputar di stage (5×5 seperti Contoh 2).</div>
             <div class="cloud-links" id="asResultLinks"></div>
           </section>
+        </div>
 
-          <section class="card hidden" id="asSheetControlsCard">
-            <h3>Player Sprite Sheet AI</h3>
-            <div class="btn-row" style="margin-bottom:8px">
-              <div class="field-group" style="flex:1;margin-bottom:0">
-                <label for="selAsCols">Kolom</label>
-                <select id="selAsCols"><option value="5" selected>5 (5×5)</option><option value="4">4 (4×4)</option><option value="6">6</option><option value="8">8</option></select>
-              </div>
-              <div class="field-group" style="flex:1;margin-bottom:0">
-                <label for="selAsRows">Baris</label>
-                <select id="selAsRows"><option value="5" selected>5 (5×5)</option><option value="4">4 (4×4)</option><option value="1">1 (Strip)</option><option value="2">2</option></select>
-              </div>
+        <!-- 2. HUGGING FACE FREE AI PANEL (LTX-Video / Wan 2.1 -> Auto 5x5 Sheet!) -->
+        <div id="panelHfFree" class="hidden">
+          <section class="card">
+            <h3>Hugging Face AI (100% Gratis)</h3>
+            <div class="field-group">
+              <label for="selHfSpace">Model Video AI Gratis</label>
+              <select id="selHfSpace">
+                <option value="ltx" selected>LTX-Video Distilled (Cepat, ZeroGPU)</option>
+                <option value="wan">Wan 2.1 I2V (Kualitas Anime Tinggi)</option>
+              </select>
             </div>
-            <div class="slider-group" style="margin-bottom:0">
-              <div class="slider-header"><span>FPS Preview</span><span id="valAsFps">14 fps</span></div>
-              <input type="range" id="rngAsFps" min="4" max="24" step="1" value="14" />
+            <div class="field-group">
+              <label for="selHfKind">Gerakan</label>
+              <select id="selHfKind">
+                <option value="attack" selected>Attack (Slash)</option>
+                <option value="idle">Idle (Napas)</option>
+                <option value="walk">Walk (Jalan)</option>
+                <option value="run">Run (Lari)</option>
+                <option value="jump">Jump (Lompat)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="inpHfPrompt">Prompt Kustom (Opsional)</label>
+              <input type="text" id="inpHfPrompt" placeholder="cth: anime girl slashing pink sword, flowing red hair" />
+            </div>
+            <details class="adv" style="margin-bottom:10px">
+              <summary>Token HF Gratis (Opsional, antrean lebih cepat)</summary>
+              <div class="btn-row">
+                <input type="password" id="inpHfToken" placeholder="hf_..." autocomplete="off" />
+                <button class="btn btn-secondary btn-sm" id="btnSaveHfToken" type="button" style="flex:0 0 auto">Simpan</button>
+              </div>
+            </details>
+            <button class="btn btn-primary btn-block" id="btnGenerateHf" type="button">Generate Gratis (HF → 5×5 Sheet)</button>
+            <div class="muted" id="lblHfStatus" aria-live="polite">Otomatis buat video AI gratis lalu potong jadi 25 frame (5×5) transparan!</div>
+            <div class="cloud-links" style="margin-top:8px">
+              <a href="https://huggingface.co/spaces/Lightricks/LTX-Video-Playground" target="_blank" rel="noopener">Buka LTX-Video</a>
+              <a href="https://huggingface.co/spaces/Wan-AI/Wan2.1" target="_blank" rel="noopener">Buka Wan 2.1</a>
             </div>
           </section>
         </div>
 
-        <!-- INSTANT LOCAL ENGINE PANEL (Lazy-loaded ONLY when clicked!) -->
+        <!-- 3. SPRITERRIFIC / SPRITECOOK FREE-TIER API PANEL -->
+        <div id="panelSpriteApi" class="hidden">
+          <section class="card">
+            <h3 id="lblSpriteApiTitle">Spriterrific API (~500 cr gratis)</h3>
+            <div class="btn-row" style="margin-bottom:8px">
+              <input type="password" id="inpExtApiKey" placeholder="API Key..." autocomplete="off" />
+              <button class="btn btn-secondary btn-sm" id="btnSaveExtKey" type="button" style="flex:0 0 auto">Simpan</button>
+            </div>
+            <div class="field-group">
+              <label for="selExtKind">Jenis Gerakan</label>
+              <select id="selExtKind">
+                <option value="attack" selected>Attack</option>
+                <option value="idle">Idle</option>
+                <option value="walk">Walk</option>
+                <option value="run">Run</option>
+                <option value="jump">Jump</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="inpExtPrompt">Prompt Tambahan (Opsional)</label>
+              <input type="text" id="inpExtPrompt" placeholder="cth: anime sword slash combo" />
+            </div>
+            <button class="btn btn-primary btn-block" id="btnGenerateExt" type="button">Generate Sprite Sheet</button>
+            <div class="muted" id="lblExtStatus" aria-live="polite">Daftar gratis untuk dapat free credits API.</div>
+            <div class="cloud-links" style="margin-top:8px">
+              <a id="lnkExtSignup" href="https://spriterrific.com" target="_blank" rel="noopener">Daftar / Ambil API Key Gratis →</a>
+            </div>
+          </section>
+        </div>
+
+        <!-- 4. COMFYUI LOCAL / COLAB PANEL -->
+        <div id="panelComfy" class="hidden">
+          <section class="card">
+            <h3>ComfyUI Lokal / Google Colab (Unlimited)</h3>
+            <div class="field-group">
+              <label for="inpComfyUrl">URL Server ComfyUI</label>
+              <input type="text" id="inpComfyUrl" value="http://127.0.0.1:8188" placeholder="http://127.0.0.1:8188" />
+            </div>
+            <button class="btn btn-primary btn-block" id="btnCheckComfy" type="button">Cek Koneksi ComfyUI</button>
+            <div class="muted" id="lblComfyStatus" aria-live="polite" style="margin-bottom:10px">Jalankan Wan 2.1 / LTX-Video di ComfyUI lokal atau Google Colab gratis, lalu ekstrak videonya jadi 5×5 Sheet.</div>
+            <a class="btn btn-secondary btn-sm btn-block" href="./ai.html">Buka Ekstraktor Video → 5×5 Sheet</a>
+          </section>
+        </div>
+
+        <!-- SHARED AI SHEET PLAYER CONTROLS (shown whenever any AI provider outputs a sheet) -->
+        <section class="card hidden" id="asSheetControlsCard">
+          <h3>Player Sprite Sheet AI</h3>
+          <div class="btn-row" style="margin-bottom:8px">
+            <div class="field-group" style="flex:1;margin-bottom:0">
+              <label for="selAsCols">Kolom</label>
+              <select id="selAsCols"><option value="5" selected>5 (5×5)</option><option value="4">4 (4×4)</option><option value="6">6</option><option value="8">8</option></select>
+            </div>
+            <div class="field-group" style="flex:1;margin-bottom:0">
+              <label for="selAsRows">Baris</label>
+              <select id="selAsRows"><option value="5" selected>5 (5×5)</option><option value="4">4 (4×4)</option><option value="1">1 (Strip)</option><option value="2">2</option></select>
+            </div>
+          </div>
+          <div class="slider-group" style="margin-bottom:0">
+            <div class="slider-header"><span>FPS Preview</span><span id="valAsFps">14 fps</span></div>
+            <input type="range" id="rngAsFps" min="4" max="24" step="1" value="14" />
+          </div>
+        </section>
+
+        <!-- 5. INSTANT LOCAL ENGINE PANEL (Lazy-loaded ONLY when selected!) -->
         <div id="panelLocal" class="hidden">
           <section class="card">
             <div class="card-head">
@@ -211,11 +304,11 @@
         </div>
 
         <div class="timeline-bar" id="timelineBar">
-          <button class="btn btn-primary btn-sm" id="btnPlayPause" type="button">Pause</button>
+          <button class="btn btn-primary btn-sm" id="btnPlayPause" type="button" disabled>Pause</button>
           <div class="timeline-scrubber">
-            <input type="range" id="rngTimeline" min="0" max="1000" value="0" aria-label="Timeline frame" />
+            <input type="range" id="rngTimeline" min="0" max="1000" value="0" aria-label="Timeline frame" disabled />
           </div>
-          <span class="timeline-info" id="lblFrameInfo">1 / 25</span>
+          <span class="timeline-info" id="lblFrameInfo">Standby</span>
         </div>
       </section>
     </main>
