@@ -5,8 +5,7 @@
   "outputDirectory": "public",
   "rewrites": [
     { "source": "/", "destination": "/index.html" },
-    { "source": "/api/as/:path*", "destination": "/api/proxy?path=:path*" },
-    { "source": "/api/free", "destination": "/api/hf-proxy" }
+    { "source": "/api/as/:path*", "destination": "/api/proxy?path=:path*" }
   ],
   "headers": [
     {

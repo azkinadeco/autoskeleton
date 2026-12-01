@@ -78,10 +78,6 @@ function proxyAutoSprite(req, res) {
 
 const server = http.createServer((req, res) => {
   if ((req.url || '').startsWith('/api/as/')) return proxyAutoSprite(req, res);
-  if ((req.url || '').startsWith('/api/free')) {
-    const hfProxy = require('../api/hf-proxy.js');
-    return hfProxy(req, res);
-  }
   const urlPath = (req.url || '/').split('?')[0];
   let filePath = path.join(ROOT, urlPath === '/' ? 'index.html' : urlPath);
 

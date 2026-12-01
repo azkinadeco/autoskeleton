@@ -1,58 +1,24 @@
 /**
- * Free & Freemium AI Providers (Lazy-loaded ONLY when selected in Animate!)
- * - Hugging Face Gradio Spaces (LTX-Video / Wan 2.1 I2V — 100% Free ZeroGPU) -> Auto-extract 5x5 transparent Sprite Sheet!
- * - Spriterrific API (~500 free credits) & SpriteCook API (40 free credits / 30 days)
- * - ComfyUI Local / Google Colab REST API (100% Free Unlimited)
+ * Hugging Face LTX-Video Distilled (100% Free ZeroGPU -> Auto 5x5 Transparent Sprite Sheet)
+ * - Uses the exact 13-parameter schema verified from `lightricks-ltx-video-distilled.hf.space/gradio_api/info`.
+ * - Calls Hugging Face Space directly from the browser (avoids Vercel's 10s serverless timeout during 30-90s SSE!).
  */
 
 import { removeBackground, normalizeCharacterCanvas } from './imageProcessing.js';
 
 const LS_HF_TOKEN = 'as_hf_token';
-const LS_ST_KEY = 'as_spriterrific_key';
-const LS_SC_KEY = 'as_spritecook_key';
-const LS_COMFY_URL = 'as_comfy_url';
+export const LTX_SPACE_HOST = 'https://lightricks-ltx-video-distilled.hf.space';
 
-export const HF_SPACES = {
-  ltx: {
-    name: 'LTX-Video (Cepat & Gratis)',
-    host: 'https://lightricks-ltx-video-distilled.hf.space',
-    pageUrl: 'https://huggingface.co/spaces/Lightricks/LTX-Video-Playground',
-  },
-  wan: {
-    name: 'Wan 2.1 I2V (Kualitas Anime Tinggi)',
-    host: 'https://wan-ai-wan2-1.hf.space',
-    pageUrl: 'https://huggingface.co/spaces/Wan-AI/Wan2.1',
-  },
-};
-
-export function getProviderKey(provider) {
-  if (provider === 'hf') return (localStorage.getItem(LS_HF_TOKEN) || '').trim();
-  if (provider === 'spriterrific') return (localStorage.getItem(LS_ST_KEY) || '').trim();
-  if (provider === 'spritecook') return (localStorage.getItem(LS_SC_KEY) || '').trim();
-  if (provider === 'comfy') return (localStorage.getItem(LS_COMFY_URL) || 'http://127.0.0.1:8188').trim();
-  return '';
+export function getHfToken() {
+  return (localStorage.getItem(LS_HF_TOKEN) || '').trim();
 }
 
-export function setProviderKey(provider, val) {
+export function setHfToken(val) {
   const clean = (val || '').trim();
-  const map = { hf: LS_HF_TOKEN, spriterrific: LS_ST_KEY, spritecook: LS_SC_KEY, comfy: LS_COMFY_URL };
-  const lsKey = map[provider];
-  if (!lsKey) return;
-  if (clean) localStorage.setItem(lsKey, clean);
-  else localStorage.removeItem(lsKey);
+  if (clean) localStorage.setItem(LS_HF_TOKEN, clean);
+  else localStorage.removeItem(LS_HF_TOKEN);
 }
 
-function proxyFreeUrl(targetUrl) {
-  if (location.protocol.startsWith('http')) {
-    return '/api/free?url=' + encodeURIComponent(targetUrl);
-  }
-  return targetUrl;
-}
-
-/**
- * Composites a transparent character sprite onto a solid chroma-key green background
- * so Image-to-Video AI keeps a clean background that removes effortlessly afterwards.
- */
 function spriteToSolidBgBlob(spriteCanvas, bgHex = '#00ff55') {
   const size = 512;
   const c = document.createElement('canvas');
@@ -68,10 +34,6 @@ function spriteToSolidBgBlob(spriteCanvas, bgHex = '#00ff55') {
   return new Promise((resolve) => c.toBlob(resolve, 'image/png'));
 }
 
-/**
- * Headless Video -> Transparent 5x5 Sprite Sheet extractor!
- * Takes any AI-generated MP4/WebM blob and slices it into a crisp 5x5 PNG Sprite Sheet DataURL.
- */
 export async function extractVideoBlobToSheet(videoBlob, { cols = 5, rows = 5, frameSize = 256, removeBg = true, onProgress = () => {} } = {}) {
   const url = URL.createObjectURL(videoBlob);
   try {
@@ -140,93 +102,87 @@ export async function extractVideoBlobToSheet(videoBlob, { cols = 5, rows = 5, f
   }
 }
 
-/**
- * 1. Hugging Face Gradio Space API (100% Free ZeroGPU: LTX-Video / Wan 2.1)
- */
-export async function generateViaHuggingFace({
+export async function generateViaLtxVideo({
   spriteCanvas,
-  spaceKey = 'ltx',
   kind = 'attack',
   prompt = '',
   hfToken = '',
   onProgress = () => {},
 }) {
-  const space = HF_SPACES[spaceKey] || HF_SPACES.ltx;
   const authHeaders = hfToken ? { Authorization: `Bearer ${hfToken}` } : {};
 
-  onProgress(`Menyiapkan gambar & mengupload ke ${space.name}...`);
+  onProgress('Mengupload sprite ke Hugging Face LTX-Video...');
   const imgBlob = await spriteToSolidBgBlob(spriteCanvas, '#00ff55');
   const fd = new FormData();
   fd.append('files', imgBlob, 'sprite.png');
 
-  const upRes = await fetch(proxyFreeUrl(`${space.host}/gradio_api/upload`), {
+  const upRes = await fetch(`${LTX_SPACE_HOST}/gradio_api/upload`, {
     method: 'POST',
     headers: authHeaders,
     body: fd,
   });
   if (!upRes.ok) {
-    throw new Error(`Space ${space.name} sedang tidur atau sibuk (HTTP ${upRes.status}). Buka langsung link Space di bawah atau coba lagi nanti.`);
+    throw new Error(`LTX-Video Space sedang sibuk (HTTP ${upRes.status}). Coba lagi beberapa saat atau buka link Space langsung.`);
   }
   const uploaded = await upRes.json();
   const serverPath = Array.isArray(uploaded) ? uploaded[0] : uploaded?.path;
-  if (!serverPath) throw new Error('Upload ke Hugging Face Space gagal.');
+  if (!serverPath) throw new Error('Upload ke Hugging Face gagal.');
 
   const motionPrompt = prompt.trim()
     || `2D game sprite animation of this exact character performing a smooth ${kind} action loop, fixed camera, solid bright green #00ff55 background, crisp anime shading`;
 
-  onProgress(`Menjalankan AI ${space.name} (antrean ZeroGPU gratis)...`);
-  const callEndpoint = spaceKey === 'ltx' ? '/image_to_video' : '/predict';
-  const payload = spaceKey === 'ltx'
-    ? {
-        data: [
-          motionPrompt,
-          'worst quality, blurry, watermark, changing background, camera zoom',
-          { path: serverPath },
-          512,
-          512,
-          2,
-          true,
-          42,
-        ],
-      }
-    : {
-        data: [
-          { path: serverPath },
-          motionPrompt,
-        ],
-      };
+  // Exact 13 parameters verified from lightricks-ltx-video-distilled.hf.space/gradio_api/info
+  const payload = {
+    data: [
+      motionPrompt,                                                // 1. prompt
+      'worst quality, blurry, watermark, camera zoom, changing bg', // 2. negative_prompt
+      { path: serverPath, meta: { _type: 'gradio.FileData' } },    // 3. input_image_filepath
+      null,                                                        // 4. input_video_filepath
+      512,                                                         // 5. height_ui
+      512,                                                         // 6. width_ui
+      'image-to-video',                                            // 7. mode
+      2,                                                           // 8. duration_ui
+      9,                                                           // 9. ui_frames_to_use
+      42,                                                          // 10. seed_ui
+      true,                                                        // 11. randomize_seed
+      1.0,                                                         // 12. ui_guidance_scale
+      true,                                                        // 13. improve_texture_flag
+    ],
+  };
 
-  const callRes = await fetch(proxyFreeUrl(`${space.host}/gradio_api/call${callEndpoint}`), {
+  onProgress('Mengirim job ke ZeroGPU LTX-Video (gratis)...');
+  const callRes = await fetch(`${LTX_SPACE_HOST}/gradio_api/call/image_to_video`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders },
     body: JSON.stringify(payload),
   });
   if (!callRes.ok) {
-    throw new Error(`Space ${space.name} menolak panggilan API (HTTP ${callRes.status}). ZeroGPU publik mungkin sedang penuh — coba ganti Space atau gunakan link langsung.`);
+    throw new Error(`LTX-Video menolak request (HTTP ${callRes.status}). Antrean ZeroGPU mungkin penuh.`);
   }
   const { event_id } = await callRes.json();
-  if (!event_id) throw new Error('Event ID tidak diterima dari Hugging Face Space.');
+  if (!event_id) throw new Error('Event ID tidak diterima dari LTX-Video.');
 
-  onProgress(`Menunggu hasil video dari ${space.name} (bisa 30–90 detik)...`);
-  const sseRes = await fetch(proxyFreeUrl(`${space.host}/gradio_api/call${callEndpoint}/${event_id}`), {
+  onProgress('Menunggu ZeroGPU merender video (30–90 detik)...');
+  const sseRes = await fetch(`${LTX_SPACE_HOST}/gradio_api/call/image_to_video/${event_id}`, {
     headers: authHeaders,
   });
   const sseText = await sseRes.text();
+
   const videoMatch = sseText.match(/https?:\/\/[^"\\\s]+\.(mp4|webm)(\?[^"\\\s]*)?/i)
     || sseText.match(/"url"\s*:\s*"([^"]+)"/i);
 
   if (!videoMatch) {
-    if (/error|quota|exceeded/i.test(sseText)) {
-      throw new Error('Kuota gratis ZeroGPU HF harian tercapai. Masukkan Token HF gratis atau gunakan ComfyUI / AutoSprite.');
+    if (/quota|exceeded|ZeroGPU/i.test(sseText)) {
+      throw new Error('Kuota gratis ZeroGPU HF harian tercapai. Masukkan Token HF gratis atau gunakan AutoSprite AI.');
     }
-    throw new Error('Video tidak ditemukan di respon Space. Coba generate manual lewat link Space lalu drop ke tab Video → Sheet.');
+    throw new Error('Video tidak diterima dari Space (ZeroGPU sibuk). Coba generate di link LTX-Video lalu drop ke tab Video → Sheet.');
   }
 
   let videoUrl = videoMatch[1] && videoMatch[0].startsWith('"url"') ? videoMatch[1] : videoMatch[0];
-  if (videoUrl.startsWith('/')) videoUrl = space.host + videoUrl;
+  if (videoUrl.startsWith('/')) videoUrl = LTX_SPACE_HOST + videoUrl;
 
   onProgress('Mengunduh video hasil AI...');
-  const vidRes = await fetch(proxyFreeUrl(videoUrl), { headers: authHeaders });
+  const vidRes = await fetch(videoUrl, { headers: authHeaders });
   if (!vidRes.ok) throw new Error('Gagal mengunduh video hasil AI.');
   const videoBlob = await vidRes.blob();
 
@@ -238,75 +194,5 @@ export async function generateViaHuggingFace({
     onProgress,
   });
 
-  return { ...sheet, kind, provider: `hf_${spaceKey}` };
-}
-
-/**
- * 2. Spriterrific (~500 free credits) & SpriteCook (40 free credits / 30 days)
- */
-export async function generateViaSpriteApi({
-  provider = 'spriterrific',
-  apiKey = '',
-  spriteCanvas,
-  kind = 'attack',
-  prompt = '',
-  isHumanoid = true,
-  onProgress = () => {},
-}) {
-  if (!apiKey.trim()) {
-    throw new Error(`Masukkan API Key ${provider === 'spriterrific' ? 'Spriterrific' : 'SpriteCook'} terlebih dahulu.`);
-  }
-
-  const blob = await new Promise((resolve) => spriteCanvas.toBlob(resolve, 'image/png'));
-  const baseUrl = provider === 'spriterrific'
-    ? 'https://api.spriterrific.com/v1'
-    : 'https://api.spritecook.ai/v1';
-
-  onProgress(`Mengirim sprite ke ${provider}...`);
-  const fd = new FormData();
-  fd.append('image', blob, 'sprite.png');
-  fd.append('animation', kind);
-  fd.append('kind', kind);
-  fd.append('humanoid', isHumanoid ? 'true' : 'false');
-  if (prompt.trim()) fd.append('prompt', prompt.trim());
-
-  const res = await fetch(proxyFreeUrl(`${baseUrl}/spritesheets`), {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey.trim()}`,
-      'x-api-key': apiKey.trim(),
-    },
-    body: fd,
-  });
-  const text = await res.text();
-  let data;
-  try { data = JSON.parse(text); } catch { data = { raw: text }; }
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}: ${data.error?.message || data.error || data.message || text.slice(0, 140)}`);
-  }
-
-  const urls = [...new Set(JSON.stringify(data).match(/https?:\/\/[^"\\\s]+/g) || [])];
-  const pngUrl = urls.find((u) => /\.png(\?|$)/i.test(u)) || urls[0] || '';
-  if (!pngUrl) throw new Error('URL Sprite Sheet tidak ditemukan pada respon API.');
-
-  return {
-    pngUrl,
-    jsonUrl: urls.find((u) => /\.json(\?|$)/i.test(u)) || '',
-    gifUrl: urls.find((u) => /\.gif(\?|$)/i.test(u)) || '',
-    urls,
-    cols: 5,
-    rows: 5,
-    kind,
-    provider,
-  };
-}
-
-/**
- * 3. ComfyUI Local / Google Colab Connection Check
- */
-export async function checkComfyStatus(baseUrl = 'http://127.0.0.1:8188') {
-  const clean = baseUrl.replace(/\/+$/, '');
-  const r = await fetch(`${clean}/system_stats`);
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return await r.json();
+  return { ...sheet, kind, provider: 'hf_ltx' };
 }

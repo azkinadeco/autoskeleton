@@ -80,37 +80,19 @@ const el = {
   backdropSwitcher: document.getElementById('backdropSwitcher'),
   lblActiveChar: document.getElementById('lblActiveChar'),
 
-  // Provider selector & panels
+  // Provider selector & panels (3 verified engines only)
   selProvider: document.getElementById('selProvider'),
   panelAutoSprite: document.getElementById('panelAutoSprite'),
   panelHfFree: document.getElementById('panelHfFree'),
-  panelSpriteApi: document.getElementById('panelSpriteApi'),
-  panelComfy: document.getElementById('panelComfy'),
   panelLocal: document.getElementById('panelLocal'),
 
-  // HF Free AI UI
-  selHfSpace: document.getElementById('selHfSpace'),
+  // HF LTX-Video Free AI UI
   selHfKind: document.getElementById('selHfKind'),
   inpHfPrompt: document.getElementById('inpHfPrompt'),
   inpHfToken: document.getElementById('inpHfToken'),
   btnSaveHfToken: document.getElementById('btnSaveHfToken'),
   btnGenerateHf: document.getElementById('btnGenerateHf'),
   lblHfStatus: document.getElementById('lblHfStatus'),
-
-  // Spriterrific / SpriteCook UI
-  lblSpriteApiTitle: document.getElementById('lblSpriteApiTitle'),
-  inpExtApiKey: document.getElementById('inpExtApiKey'),
-  btnSaveExtKey: document.getElementById('btnSaveExtKey'),
-  selExtKind: document.getElementById('selExtKind'),
-  inpExtPrompt: document.getElementById('inpExtPrompt'),
-  btnGenerateExt: document.getElementById('btnGenerateExt'),
-  lblExtStatus: document.getElementById('lblExtStatus'),
-  lnkExtSignup: document.getElementById('lnkExtSignup'),
-
-  // ComfyUI UI
-  inpComfyUrl: document.getElementById('inpComfyUrl'),
-  btnCheckComfy: document.getElementById('btnCheckComfy'),
-  lblComfyStatus: document.getElementById('lblComfyStatus'),
 
   // Quota & AutoSprite AI UI
   topQuotaPill: document.getElementById('topQuotaPill'),
@@ -284,30 +266,20 @@ function loadAiSheetIntoPlayer(res) {
 async function setProvider(prov) {
   state.provider = prov;
   state.engineMode = prov === 'local' ? 'local' : 'autosprite';
+  if (el.selProvider) el.selProvider.value = prov;
 
   el.panelAutoSprite.classList.toggle('hidden', prov !== 'autosprite');
   el.panelHfFree.classList.toggle('hidden', prov !== 'hf_free');
-  el.panelSpriteApi.classList.toggle('hidden', prov !== 'spriterrific' && prov !== 'spritecook');
-  el.panelComfy.classList.toggle('hidden', prov !== 'comfy');
   el.panelLocal.classList.toggle('hidden', prov !== 'local');
 
-  if (prov === 'spriterrific' || prov === 'spritecook') {
+  if (prov === 'hf_free') {
     const mod = await getFreeAiMod();
-    const isSt = prov === 'spriterrific';
-    el.lblSpriteApiTitle.textContent = isSt ? 'Spriterrific API (~500 cr gratis)' : 'SpriteCook API (40 cr/bln gratis)';
-    el.inpExtApiKey.value = mod.getProviderKey(prov);
-    el.lnkExtSignup.href = isSt ? 'https://spriterrific.com' : 'https://spritecook.ai';
-  } else if (prov === 'hf_free') {
-    const mod = await getFreeAiMod();
-    el.inpHfToken.value = mod.getProviderKey('hf');
-  } else if (prov === 'comfy') {
-    const mod = await getFreeAiMod();
-    el.inpComfyUrl.value = mod.getProviderKey('comfy');
+    el.inpHfToken.value = mod.getHfToken();
   }
 
   if (prov === 'local') {
     el.asSheetControlsCard.classList.add('hidden');
-    el.viewportHint.textContent = 'Memuat engine lokal (gratis)...';
+    el.viewportHint.textContent = 'Memuat preview instan...';
     await ensureLocalEngine();
     syncTimelineEnabled(true);
     forceRedrawLocal();
@@ -323,20 +295,20 @@ async function setProvider(prov) {
       syncTimelineEnabled(false);
       drawStaticSprite();
       el.viewportHint.textContent = prov === 'hf_free'
-        ? 'Klik Generate Gratis (HF → 5×5 Sheet) untuk membuat animasi AI gratis!'
-        : prov === 'autosprite'
-          ? ((getSavedApiKey() || state.hasServerKey) ? 'Pilih gerakan lalu klik Generate via AutoSprite AI' : 'Tempel API key vspk_... di kiri atau ganti engine ke Hugging Face Gratis')
-          : 'Isi API key / server di kiri lalu klik Generate';
+        ? 'Klik Generate Gratis (LTX → 5×5 Sheet) untuk membuat animasi AI gratis!'
+        : ((getSavedApiKey() || state.hasServerKey)
+          ? 'Pilih gerakan lalu klik Generate via AutoSprite AI'
+          : 'Tempel API key vspk_... di kiri untuk AutoSprite AI');
     }
   }
 }
 
 el.selProvider?.addEventListener('change', () => setProvider(el.selProvider.value));
 
-// HF Free AI handlers
+// HF LTX-Video Free AI handlers
 el.btnSaveHfToken?.addEventListener('click', async () => {
   const mod = await getFreeAiMod();
-  mod.setProviderKey('hf', el.inpHfToken.value);
+  mod.setHfToken(el.inpHfToken.value);
   el.lblHfStatus.textContent = 'Token Hugging Face tersimpan di browser ini.';
 });
 
@@ -345,69 +317,21 @@ el.btnGenerateHf?.addEventListener('click', async () => {
   const mod = await getFreeAiMod();
   el.btnGenerateHf.disabled = true;
   try {
-    const res = await mod.generateViaHuggingFace({
+    const res = await mod.generateViaLtxVideo({
       spriteCanvas: state.spriteCanvas,
-      spaceKey: el.selHfSpace.value,
       kind: el.selHfKind.value,
       prompt: el.inpHfPrompt.value,
-      hfToken: mod.getProviderKey('hf'),
+      hfToken: mod.getHfToken(),
       onProgress: (m) => { el.lblHfStatus.textContent = m; el.viewportHint.textContent = m; },
     });
     loadAiSheetIntoPlayer(res);
     el.lblHfStatus.textContent = 'Berhasil! Sprite Sheet 5×5 transparan siap diputar & di-Export!';
-    el.viewportHint.textContent = 'Hasil Hugging Face AI (5×5) siap — klik Export → untuk unduh PNG';
+    el.viewportHint.textContent = 'Hasil LTX-Video AI (5×5) siap — klik Export → untuk unduh PNG';
   } catch (e) {
     el.lblHfStatus.textContent = 'Info: ' + e.message;
     el.viewportHint.textContent = e.message;
   } finally {
     el.btnGenerateHf.disabled = false;
-  }
-});
-
-// Spriterrific / SpriteCook handlers
-el.btnSaveExtKey?.addEventListener('click', async () => {
-  const mod = await getFreeAiMod();
-  mod.setProviderKey(state.provider, el.inpExtApiKey.value);
-  el.lblExtStatus.textContent = 'API key tersimpan di browser ini.';
-});
-
-el.btnGenerateExt?.addEventListener('click', async () => {
-  if (!state.spriteCanvas) return;
-  const mod = await getFreeAiMod();
-  mod.setProviderKey(state.provider, el.inpExtApiKey.value);
-  el.btnGenerateExt.disabled = true;
-  try {
-    const res = await mod.generateViaSpriteApi({
-      provider: state.provider,
-      apiKey: el.inpExtApiKey.value,
-      spriteCanvas: state.spriteCanvas,
-      kind: el.selExtKind.value,
-      prompt: el.inpExtPrompt.value,
-      isHumanoid: state.characterType !== 'creature',
-      onProgress: (m) => { el.lblExtStatus.textContent = m; el.viewportHint.textContent = m; },
-    });
-    loadAiSheetIntoPlayer(res);
-    el.lblExtStatus.textContent = 'Berhasil! Sprite Sheet siap diputar & di-Export.';
-    el.viewportHint.textContent = 'Hasil AI siap — klik Export → untuk unduh';
-  } catch (e) {
-    el.lblExtStatus.textContent = 'Gagal: ' + e.message;
-    el.viewportHint.textContent = 'Gagal: ' + e.message;
-  } finally {
-    el.btnGenerateExt.disabled = false;
-  }
-});
-
-// ComfyUI handler
-el.btnCheckComfy?.addEventListener('click', async () => {
-  const mod = await getFreeAiMod();
-  const url = el.inpComfyUrl.value.trim() || 'http://127.0.0.1:8188';
-  mod.setProviderKey('comfy', url);
-  el.lblComfyStatus.textContent = `Mengecek ${url}...`;
-  try {
-    await mod.checkComfyStatus(url);
-    el.lblComfyStatus.textContent = `Terhubung ke ComfyUI (${url})! Generate video Wan/LTX lalu klik tombol Ekstraktor di bawah.`;
-  } catch {
-    el.lblComfyStatus.textContent = `ComfyUI belum aktif di ${url}. Jalankan ComfyUI lokal atau Google Colab terlebih dahulu.`;
   }
 });
 
@@ -896,7 +820,7 @@ function onSpriteLoaded(canvas) {
   }
 }
 
-// ---- Boot: instant lightweight load (ZERO local mesh skinning!) ----
+// ---- Boot: smart auto-default (AutoSprite AI if key/result exists, else Lokal Instant so stage is immediately alive!) ----
 handleResize();
 (async () => {
   state.hasServerKey = await checkServerKeyStatus();
@@ -904,6 +828,14 @@ handleResize();
 
   const ws = await loadWorkspaceState();
   state.workspace = ws;
+
+  const hasAsReady = Boolean(getSavedApiKey() || state.hasServerKey || ws?.asResult?.pngUrl);
+  state.provider = hasAsReady ? 'autosprite' : 'local';
+  state.engineMode = hasAsReady ? 'autosprite' : 'local';
+  if (el.selProvider) el.selProvider.value = state.provider;
+  el.panelAutoSprite.classList.toggle('hidden', state.provider !== 'autosprite');
+  el.panelHfFree.classList.toggle('hidden', state.provider !== 'hf_free');
+  el.panelLocal.classList.toggle('hidden', state.provider !== 'local');
 
   const loadPresetKey = (key, opts = {}) => {
     const url = PRESET_URLS[key] || PRESET_URLS.charlotte;
