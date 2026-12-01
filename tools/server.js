@@ -19,23 +19,33 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-function pipeRemote(targetUrl, req, res, extraHeaders = {}) {
+const ALLOWED_HEADERS = ['x-api-key', 'authorization', 'content-type', 'content-length', 'accept'];
+
+function pipeRemote(targetUrl, req, res, extraHeaders = {}, depth = 0) {
   const target = new URL(targetUrl);
-  const headers = { ...req.headers, host: target.host, ...extraHeaders };
-  delete headers.origin;
-  delete headers.referer;
-  const up = https.request(target, { method: req.method, headers }, (r) => {
-    if ((r.statusCode === 301 || r.statusCode === 302) && r.headers.location && req.method === 'GET') {
-      return pipeRemote(r.headers.location, req, res, extraHeaders);
+  const method = req.method || 'GET';
+  const headers = { host: target.host };
+  for (const name of ALLOWED_HEADERS) {
+    if (req.headers[name]) headers[name] = req.headers[name];
+  }
+  Object.assign(headers, extraHeaders);
+
+  const up = https.request(target, { method, headers }, (r) => {
+    if ((r.statusCode === 301 || r.statusCode === 302) && r.headers.location && method === 'GET' && depth < 3) {
+      return pipeRemote(r.headers.location, req, res, {}, depth + 1);
     }
-    res.writeHead(r.statusCode || 502, r.headers);
+    const outHeaders = {};
+    if (r.headers['content-type']) outHeaders['content-type'] = r.headers['content-type'];
+    if (r.headers['content-length']) outHeaders['content-length'] = r.headers['content-length'];
+    res.writeHead(r.statusCode || 502, outHeaders);
     r.pipe(res);
   });
   up.on('error', (e) => {
     res.writeHead(502, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: e.message }));
   });
-  req.pipe(up);
+  if (method === 'GET' || method === 'HEAD') up.end();
+  else req.pipe(up);
 }
 
 function proxyAutoSprite(req, res) {
@@ -55,7 +65,7 @@ function proxyAutoSprite(req, res) {
       res.end(JSON.stringify({ error: 'Invalid URL' }));
       return;
     }
-    return pipeRemote(targetUrl, req, res);
+    return pipeRemote(targetUrl, { method: 'GET', headers: { accept: '*/*' } }, res);
   }
 
   const target = 'https://www.autosprite.io/api/v1' + subPath + (urlObj.search || '');

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Auto Skeleton — AI &amp; Video → Sprite Sheet</title>
+  <title>Auto Skeleton — Video → Sprite Sheet</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body class="page-scroll">
@@ -23,66 +23,33 @@
         <a class="tab-btn" href="./animate.html">2. Animate</a>
         <a class="tab-btn" href="./export.html">3. Export</a>
         <a class="tab-btn" href="./pivot.html">Fix Pivot</a>
-        <a class="tab-btn active" href="./ai.html" aria-current="page">AI &amp; Video</a>
+        <a class="tab-btn active" href="./ai.html" aria-current="page">Video → Sheet</a>
       </nav>
 
       <div class="topbar-actions">
-        <span class="credit-badge hidden" id="lblCredits"></span>
-        <a class="btn btn-secondary" href="./index.html">← Characters</a>
+        <a class="btn btn-secondary" href="./animate.html">AutoSprite AI →</a>
       </div>
     </header>
 
     <main class="hub-main">
       <section class="hub-section">
         <div class="hub-section-head">
-          <h3>Video → Sprite Sheet (Ubah Video AI jadi Sprite Sheet + JSON)</h3>
-          <span class="muted">Mendukung MP4 / WebM dari Wan 2.1, LTX-Video, Kling, ComfyUI, AutoSprite</span>
+          <h3>Video → Sprite Sheet (Gratis / 0 Kredit)</h3>
+          <span class="muted">Tarik video MP4 / WebM dari Wan 2.1, LTX-Video, Kling, atau ComfyUI lokal</span>
         </div>
         <div id="videoSheetView" style="position:relative;padding:0;background:transparent"></div>
       </section>
 
       <section class="hub-section">
-        <div class="hub-section-head">
-          <h3>AutoSprite Cloud API &amp; Generator AI Gratis</h3>
-          <span class="muted">Opsional — untuk generate gerakan frame-by-frame dengan AI</span>
-        </div>
-        <div id="cloudModal" class="ai-page-card" style="width:100%">
-          <div class="cloud-body">
-            <div class="cloud-step">
-              <h3>1. Generator Video AI Gratis <span class="muted">(0 Kredit)</span></h3>
-              <div class="cloud-links">
-                <a href="https://huggingface.co/spaces/Wan-AI/Wan2.1" target="_blank" rel="noopener">Wan 2.1 I2V (Gratis)</a>
-                <a href="https://huggingface.co/spaces/Lightricks/LTX-Video-Playground" target="_blank" rel="noopener">LTX-Video (Gratis)</a>
-                <a href="https://huggingface.co/spaces/briaai/BRIA-RMBG-2.0" target="_blank" rel="noopener">RMBG-2.0 Hapus BG</a>
-                <button class="btn btn-secondary btn-xs" id="btnFreeCheckComfy" type="button">Cek ComfyUI Lokal (8188)</button>
-              </div>
-              <div class="muted" id="lblFreeAiStatus">Generate video gerakan karakter dari link gratis di atas, lalu tarik file MP4/WebM-nya ke kotak Video → Sprite Sheet di atas.</div>
-            </div>
-
-            <div class="cloud-step">
-              <h3>2. AutoSprite Cloud API <span class="muted">(Jika Punya API Key vspk_...)</span></h3>
-              <div class="btn-row" style="margin-bottom:8px">
-                <input type="password" id="inpApiKey" placeholder="vspk_..." autocomplete="off" />
-                <button class="btn btn-secondary btn-sm" id="btnCheckCredits" type="button" style="flex:0 0 auto">Cek saldo</button>
-              </div>
-              <div class="muted" id="lblCloudInfo" style="margin-bottom:8px">Key tersimpan hanya di browser ini.</div>
-              <div class="muted" id="lblActiveSpriteName" style="margin-bottom:6px">Mengambil sprite aktif...</div>
-              <label class="toggle-label"><input type="checkbox" id="chkHumanoid" checked /><span>Humanoid</span></label>
-              <button class="btn btn-primary btn-block" id="btnCloudUpload" type="button">Upload Sprite Aktif ke AutoSprite</button>
-              <div class="muted" id="lblCloudChar" style="margin-bottom:8px"></div>
-              <div class="chip-grid cols3" id="cloudKinds"></div>
-              <div class="field-row" style="margin-top:8px">
-                <div class="field-group"><label for="inpExtraKind">Animasi lain</label><input type="text" id="inpExtraKind" placeholder="cast, hurt" /></div>
-                <div class="field-group"><label for="selTier">Kualitas</label>
-                  <select id="selTier"><option value="turbo">Turbo — 5/anim</option><option value="pro">Pro — 15/anim</option><option value="max">Max — 35/anim</option></select>
-                </div>
-              </div>
-              <div class="estimate" id="lblEstimate"></div>
-              <button class="btn btn-primary btn-block" id="btnCloudGenerate" type="button" disabled>Generate via AutoSprite Cloud</button>
-              <div class="cloud-links" id="cloudLinks"></div>
-              <pre class="code-box" id="cloudLog"></pre>
-            </div>
+        <div class="cloud-step">
+          <h3>Generator Video AI Gratis <span class="muted">(Buat video di sini, lalu drop ke atas)</span></h3>
+          <div class="cloud-links">
+            <a href="https://huggingface.co/spaces/Wan-AI/Wan2.1" target="_blank" rel="noopener">Wan 2.1 I2V (Gratis)</a>
+            <a href="https://huggingface.co/spaces/Lightricks/LTX-Video-Playground" target="_blank" rel="noopener">LTX-Video (Gratis)</a>
+            <a href="https://huggingface.co/spaces/briaai/BRIA-RMBG-2.0" target="_blank" rel="noopener">RMBG-2.0 Hapus BG</a>
+            <button class="btn btn-secondary btn-xs" id="btnFreeCheckComfy" type="button">Cek ComfyUI Lokal (8188)</button>
           </div>
+          <div class="muted" id="lblFreeAiStatus" aria-live="polite">Untuk generate langsung lewat API AutoSprite + cek persentase kuota, gunakan halaman <strong>2. Animate</strong>.</div>
         </div>
       </section>
     </main>

@@ -23,7 +23,7 @@
         <a class="tab-btn" href="./animate.html">2. Animate</a>
         <a class="tab-btn active" href="./export.html" aria-current="page">3. Export</a>
         <a class="tab-btn" href="./pivot.html">Fix Pivot</a>
-        <a class="tab-btn" href="./ai.html">AI &amp; Video</a>
+        <a class="tab-btn" href="./ai.html">Video → Sheet</a>
       </nav>
 
       <div class="topbar-actions">
@@ -33,80 +33,95 @@
 
     <main class="studio-grid">
       <aside class="panel panel-left">
-        <section class="card">
-          <h3>Pengaturan Sprite Sheet</h3>
-          <div class="field-group">
-            <label for="inpCharName">Nama file</label>
-            <input type="text" id="inpCharName" value="bloody_charlotte" />
+        <!-- AutoSprite AI Result Export (Instant, 0% CPU!) -->
+        <section class="card hidden" id="cardAsExport">
+          <h3>Hasil AutoSprite AI Siap Unduh</h3>
+          <p class="muted" style="margin-bottom:10px" id="lblAsExportInfo">Sprite sheet asli dari AutoSprite AI.</p>
+          <a class="btn btn-primary btn-block" id="lnkAsPng" href="#" target="_blank" rel="noopener">Download PNG Sprite Sheet (AI)</a>
+          <div class="btn-row" style="margin-bottom:8px">
+            <a class="btn btn-secondary btn-sm hidden" id="lnkAsJson" href="#" target="_blank" rel="noopener">JSON</a>
+            <a class="btn btn-secondary btn-sm hidden" id="lnkAsGif" href="#" target="_blank" rel="noopener">GIF</a>
           </div>
-          <div class="field-group">
-            <label for="selExportScope">Animasi yang di-export</label>
-            <select id="selExportScope">
-              <option value="current">Gerakan aktif saja</option>
-              <option value="core">Paket Inti (Idle, Walk, Run, Jump, Attack)</option>
-              <option value="all">Semua Gerakan</option>
-            </select>
-          </div>
-          <div class="field-group">
-            <label for="selFrameSize">Ukuran per frame</label>
-            <select id="selFrameSize">
-              <option value="64">64 × 64 px</option>
-              <option value="128">128 × 128 px</option>
-              <option value="256" selected>256 × 256 px</option>
-              <option value="384">384 × 384 px</option>
-              <option value="512">512 × 512 px</option>
-            </select>
-          </div>
-          <div class="field-group">
-            <label for="selFrameCount">Jumlah frame / animasi</label>
-            <select id="selFrameCount">
-              <option value="6">6 frame (Ringkas)</option>
-              <option value="8">8 frame (Standar 2D)</option>
-              <option value="12">12 frame (Halus)</option>
-              <option value="16">16 frame (4×4 Grid)</option>
-              <option value="25" selected>25 frame (5×5 AutoSprite)</option>
-            </select>
-          </div>
+          <button class="btn btn-ghost btn-sm btn-block" id="btnSwitchLocalExport" type="button">Atau render versi Lokal (Gratis)</button>
         </section>
 
-        <section class="card">
-          <h3>Download</h3>
-          <button class="btn btn-primary btn-block" id="btnDownloadPng" type="button">Download PNG Sprite Sheet</button>
-          <div class="btn-row" style="margin-bottom:6px">
-            <button class="btn btn-secondary btn-sm" id="btnDownloadJson" type="button">JSON Atlas</button>
-            <button class="btn btn-secondary btn-sm" id="btnDownloadGif" type="button">Animated GIF</button>
-            <button class="btn btn-secondary btn-sm" id="btnDownloadWebm" type="button">WebM</button>
-          </div>
-          <div class="muted" id="lblSheetDims" aria-live="polite">Menyiapkan preview...</div>
-        </section>
-
-        <section class="card">
-          <details class="adv">
-            <summary>Opsi Engine &amp; Multi-Arah</summary>
+        <!-- Local Engine Export -->
+        <div id="localExportPanel">
+          <section class="card">
+            <h3>Pengaturan Sprite Sheet (Lokal)</h3>
             <div class="field-group">
-              <label for="selDirectionMode">Mode Arah</label>
-              <select id="selDirectionMode">
-                <option value="single">1 arah (aktif)</option>
-                <option value="dual">2 arah (kanan + kiri)</option>
-                <option value="four_way">4 arah (depan, kanan, kiri, belakang)</option>
+              <label for="inpCharName">Nama file</label>
+              <input type="text" id="inpCharName" value="bloody_charlotte" />
+            </div>
+            <div class="field-group">
+              <label for="selExportScope">Animasi yang di-export</label>
+              <select id="selExportScope">
+                <option value="current">Gerakan aktif saja</option>
+                <option value="core">Paket Inti (Idle, Walk, Run, Jump, Attack)</option>
+                <option value="all">Semua Gerakan</option>
               </select>
             </div>
             <div class="field-group">
-              <label for="selEngineFormat">Kode Integrasi</label>
-              <select id="selEngineFormat">
-                <option value="phaser">Phaser / Canvas</option>
-                <option value="godot">Godot 4</option>
-                <option value="unity">Unity</option>
+              <label for="selFrameSize">Ukuran per frame</label>
+              <select id="selFrameSize">
+                <option value="64">64 × 64 px</option>
+                <option value="128">128 × 128 px</option>
+                <option value="256" selected>256 × 256 px</option>
+                <option value="384">384 × 384 px</option>
               </select>
             </div>
-            <button class="btn btn-secondary btn-sm btn-block" id="btnCopyCode" type="button">Copy Kode Engine</button>
-            <pre id="preCodeSnippet" class="code-box"></pre>
-          </details>
-        </section>
+            <div class="field-group">
+              <label for="selFrameCount">Jumlah frame / animasi</label>
+              <select id="selFrameCount">
+                <option value="6">6 frame (Cepat)</option>
+                <option value="8" selected>8 frame (Standar 2D)</option>
+                <option value="12">12 frame (Halus)</option>
+                <option value="16">16 frame (4×4 Grid)</option>
+                <option value="25">25 frame (5×5 AutoSprite)</option>
+              </select>
+            </div>
+          </section>
+
+          <section class="card">
+            <h3>Download</h3>
+            <button class="btn btn-primary btn-block" id="btnDownloadPng" type="button">Download PNG Sprite Sheet</button>
+            <div class="btn-row" style="margin-bottom:6px">
+              <button class="btn btn-secondary btn-sm" id="btnDownloadJson" type="button">JSON Atlas</button>
+              <button class="btn btn-secondary btn-sm" id="btnDownloadGif" type="button">GIF</button>
+              <button class="btn btn-secondary btn-sm" id="btnDownloadWebm" type="button">WebM</button>
+            </div>
+            <div class="muted" id="lblSheetDims" aria-live="polite">Menyiapkan preview...</div>
+          </section>
+
+          <section class="card">
+            <details class="adv">
+              <summary>Opsi Engine &amp; Multi-Arah</summary>
+              <div class="field-group">
+                <label for="selDirectionMode">Mode Arah</label>
+                <select id="selDirectionMode">
+                  <option value="single">1 arah (aktif)</option>
+                  <option value="dual">2 arah (kanan + kiri)</option>
+                  <option value="four_way">4 arah (depan, kanan, kiri, belakang)</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="selEngineFormat">Kode Integrasi</label>
+                <select id="selEngineFormat">
+                  <option value="phaser">Phaser / Canvas</option>
+                  <option value="godot">Godot 4</option>
+                  <option value="unity">Unity</option>
+                </select>
+              </div>
+              <button class="btn btn-secondary btn-sm btn-block" id="btnCopyCode" type="button">Copy Kode Engine</button>
+              <pre id="preCodeSnippet" class="code-box"></pre>
+            </details>
+          </section>
+        </div>
       </aside>
 
       <section class="viewport-wrap">
         <div class="viewport-stage bg-checker" style="overflow:auto;display:grid;place-items:center;padding:24px">
+          <img id="asExportPreviewImg" class="hidden" alt="Preview Sprite Sheet AutoSprite AI" style="max-width:100%;height:auto;border:1px solid rgba(255,255,255,0.14);border-radius:10px;background:rgba(0,0,0,0.25)" />
           <canvas id="exportPreviewCanvas" style="max-width:100%;height:auto;border:1px solid rgba(255,255,255,0.14);border-radius:10px;background:rgba(0,0,0,0.25)"></canvas>
         </div>
       </section>

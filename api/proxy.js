@@ -1,24 +1,42 @@
 const https = require('https');
 
-function pipeRemote(targetUrl, req, res, extraHeaders = {}) {
-  const target = new URL(targetUrl);
-  const headers = { ...req.headers, host: target.host, ...extraHeaders };
-  delete headers.origin;
-  delete headers.referer;
+const ALLOWED_HEADERS = ['x-api-key', 'authorization', 'content-type', 'content-length', 'accept'];
 
-  const up = https.request(target, { method: req.method, headers }, (r) => {
-    // Follow single 301/302 redirect for image assets
-    if ((r.statusCode === 301 || r.statusCode === 302) && r.headers.location && req.method === 'GET') {
-      return pipeRemote(r.headers.location, req, res, extraHeaders);
+function buildCleanHeaders(req, targetHost, extra = {}) {
+  const headers = { host: targetHost };
+  for (const name of ALLOWED_HEADERS) {
+    if (req.headers[name]) headers[name] = req.headers[name];
+  }
+  return { ...headers, ...extra };
+}
+
+function pipeRemote(targetUrl, req, res, extraHeaders = {}, depth = 0) {
+  const target = new URL(targetUrl);
+  const method = req.method || 'GET';
+  const headers = buildCleanHeaders(req, target.host, extraHeaders);
+
+  const up = https.request(target, { method, headers }, (r) => {
+    if ((r.statusCode === 301 || r.statusCode === 302) && r.headers.location && method === 'GET' && depth < 3) {
+      return pipeRemote(r.headers.location, req, res, {}, depth + 1);
     }
-    res.writeHead(r.statusCode || 502, r.headers);
+    const outHeaders = {};
+    if (r.headers['content-type']) outHeaders['content-type'] = r.headers['content-type'];
+    if (r.headers['content-length']) outHeaders['content-length'] = r.headers['content-length'];
+    if (r.headers['cache-control']) outHeaders['cache-control'] = r.headers['cache-control'];
+    res.writeHead(r.statusCode || 502, outHeaders);
     r.pipe(res);
   });
+
   up.on('error', (err) => {
     res.writeHead(502, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: err.message }));
   });
-  req.pipe(up);
+
+  if (method === 'GET' || method === 'HEAD') {
+    up.end();
+  } else {
+    req.pipe(up);
+  }
 }
 
 module.exports = (req, res) => {
@@ -26,14 +44,12 @@ module.exports = (req, res) => {
   const rawPath = urlObj.searchParams.get('path') || '';
   const cleanPath = '/' + rawPath.replace(/^\/+/, '');
 
-  // Safe status check: tells browser if server has AUTOSPRITE_API_KEY configured (never leaks key!)
   if (cleanPath === '/_status') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ hasServerKey: Boolean(process.env.AUTOSPRITE_API_KEY) }));
     return;
   }
 
-  // CORS-safe proxy for loading generated AutoSprite PNG/JSON assets onto canvas
   if (cleanPath === '/_fetch') {
     const targetUrl = urlObj.searchParams.get('url') || '';
     if (!/^https:\/\/[a-z0-9.-]+/i.test(targetUrl)) {
@@ -41,9 +57,8 @@ module.exports = (req, res) => {
       res.end(JSON.stringify({ error: 'Invalid URL' }));
       return;
     }
-    const headers = {};
-    delete req.headers['x-api-key'];
-    return pipeRemote(targetUrl, req, res, headers);
+    const cleanReq = { method: 'GET', headers: { accept: '*/*' } };
+    return pipeRemote(targetUrl, cleanReq, res);
   }
 
   urlObj.searchParams.delete('path');

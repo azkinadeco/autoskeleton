@@ -73,7 +73,6 @@ const state = {
 
 const el = {
   charCanvas: document.getElementById('glCanvas'),
-  overlayCanvas: document.getElementById('overlayCanvas'),
   viewportStage: document.getElementById('viewportStage'),
   viewportHint: document.getElementById('viewportHint'),
   backdropSwitcher: document.getElementById('backdropSwitcher'),
@@ -137,7 +136,11 @@ const el = {
 };
 
 const charCtx = el.charCanvas.getContext('2d');
-const overlayCtx = el.overlayCanvas.getContext('2d');
+
+function syncTimelineEnabled(enabled) {
+  el.btnPlayPause.disabled = !enabled;
+  el.rngTimeline.disabled = !enabled;
+}
 
 // ---- Quota Display (Percentage + Color Bar) ----
 function renderQuotaUI(q, errMsg = '') {
@@ -208,21 +211,25 @@ async function setEngineMode(mode) {
   el.btnEngineLocal.classList.toggle('active', !isAs);
   el.panelAutoSprite.classList.toggle('hidden', !isAs);
   el.panelLocal.classList.toggle('hidden', isAs);
-  overlayCtx.clearRect(0, 0, el.overlayCanvas.width, el.overlayCanvas.height);
 
   if (isAs) {
     if (state.asSheetImg) {
+      syncTimelineEnabled(true);
       el.viewportHint.textContent = 'Memutar Sprite Sheet hasil AutoSprite AI';
       drawAsFrame();
       if (state.playing) startLoop();
     } else {
       stopLoop();
+      syncTimelineEnabled(false);
       drawStaticSprite();
-      el.viewportHint.textContent = 'Pilih gerakan lalu klik Generate via AutoSprite AI (hasil asli seperti Contoh 2)';
+      el.viewportHint.textContent = (getSavedApiKey() || state.hasServerKey)
+        ? 'Pilih gerakan lalu klik Generate via AutoSprite AI'
+        : 'Tempel API key vspk_... di kiri untuk AutoSprite AI, atau klik Lokal (Gratis)';
     }
   } else {
     el.viewportHint.textContent = 'Memuat engine lokal (gratis)...';
     await ensureLocalEngine();
+    syncTimelineEnabled(true);
     forceRedrawLocal();
     if (state.playing) startLoop();
   }
@@ -346,8 +353,22 @@ el.btnGenerateAs.addEventListener('click', async () => {
         el.selAsCols.value = String(state.asCols);
         el.selAsRows.value = String(state.asRows);
         el.asSheetControlsCard.classList.remove('hidden');
+        syncTimelineEnabled(true);
         el.lblAsStatus.textContent = 'Selesai! Sprite sheet AutoSprite langsung diputar di stage.';
-        el.viewportHint.textContent = 'Hasil AutoSprite AI siap — klik link di kiri untuk unduh PNG/JSON/GIF';
+        el.viewportHint.textContent = 'Hasil AutoSprite AI siap — klik Export → atau link di kiri untuk unduh';
+        // Persist AutoSprite result to IndexedDB workspace so 3. Export immediately uses it!
+        const asResult = {
+          pngUrl: res.pngUrl,
+          jsonUrl: res.jsonUrl,
+          gifUrl: res.gifUrl,
+          urls: res.urls,
+          cols: state.asCols,
+          rows: state.asRows,
+          fps: state.asFps,
+          kind,
+        };
+        state.workspace = { ...(state.workspace || {}), asResult };
+        saveWorkspaceState(state.workspace);
         drawAsFrame();
         state.playing = true;
         el.btnPlayPause.textContent = 'Pause';
@@ -517,19 +538,21 @@ function renderLocalFrame() {
     });
   }
 
-  rendMod.drawOverlay(overlayCtx, el.overlayCanvas.width, el.overlayCanvas.height, {
-    charWidth: cw,
-    charHeight: ch,
-    joints: state.skeleton.joints,
-    posedJoints,
-    view,
-    showSkeleton: state.showSkeleton,
-    simplePivotMode: false,
-    showShadow: true,
-    isRigMode: false,
-    bounds: state.skeleton.bounds,
-    activeAnim: state.activeAnim,
-  });
+  if (state.showSkeleton) {
+    rendMod.drawOverlay(charCtx, el.charCanvas.width, el.charCanvas.height, {
+      charWidth: cw,
+      charHeight: ch,
+      joints: state.skeleton.joints,
+      posedJoints,
+      view,
+      showSkeleton: true,
+      simplePivotMode: false,
+      showShadow: false,
+      isRigMode: false,
+      bounds: state.skeleton.bounds,
+      activeAnim: state.activeAnim,
+    });
+  }
 }
 
 // ---- Shared Playback Controls ----
@@ -645,13 +668,18 @@ document.addEventListener('visibilitychange', () => {
 
 function handleResize() {
   const rect = el.viewportStage.getBoundingClientRect();
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  const w = Math.max(200, Math.round(rect.width * dpr));
-  const h = Math.max(200, Math.round(rect.height * dpr));
+  const aspect = rect.width / Math.max(1, rect.height);
+  // Cap stage backing resolution to <= 640px (6x fewer pixels -> zero GPU lag!)
+  let w, h;
+  if (aspect >= 1) {
+    w = Math.min(640, Math.max(240, Math.round(rect.width)));
+    h = Math.max(200, Math.round(w / aspect));
+  } else {
+    h = Math.min(640, Math.max(240, Math.round(rect.height)));
+    w = Math.max(200, Math.round(h * aspect));
+  }
   el.charCanvas.width = w;
   el.charCanvas.height = h;
-  el.overlayCanvas.width = w;
-  el.overlayCanvas.height = h;
   if (state.engineMode === 'autosprite') drawAsFrame();
   else forceRedrawLocal();
 }
@@ -663,10 +691,35 @@ function onSpriteLoaded(canvas) {
   el.chkAsHumanoid.checked = state.characterType !== 'creature';
   el.chkPixelArt.checked = state.pixelArt;
   if (state.engineMode === 'autosprite') {
-    drawStaticSprite();
-    el.viewportHint.textContent = 'Pilih gerakan & klik Generate via AutoSprite AI (atau klik Lokal untuk preview gratis)';
+    const savedAs = state.workspace?.asResult;
+    if (savedAs?.pngUrl) {
+      state.asCols = savedAs.cols || 5;
+      state.asRows = savedAs.rows || 5;
+      state.asFps = savedAs.fps || 14;
+      el.selAsCols.value = String(state.asCols);
+      el.selAsRows.value = String(state.asRows);
+      el.rngAsFps.value = String(state.asFps);
+      el.valAsFps.textContent = `${state.asFps} fps`;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        state.asSheetImg = img;
+        el.asSheetControlsCard.classList.remove('hidden');
+        syncTimelineEnabled(true);
+        drawAsFrame();
+        if (state.playing) startLoop();
+      };
+      img.src = proxiedAssetUrl(savedAs.pngUrl);
+      el.viewportHint.textContent = 'Memutar Sprite Sheet AutoSprite AI tersimpan';
+    } else {
+      syncTimelineEnabled(false);
+      drawStaticSprite();
+      el.viewportHint.textContent = (getSavedApiKey() || state.hasServerKey)
+        ? 'Pilih gerakan lalu klik Generate via AutoSprite AI'
+        : 'Tempel API key vspk_... di kiri untuk AutoSprite AI, atau klik Lokal (Gratis)';
+    }
   } else {
-    ensureLocalEngine().then(() => { forceRedrawLocal(); if (state.playing) startLoop(); });
+    ensureLocalEngine().then(() => { syncTimelineEnabled(true); forceRedrawLocal(); if (state.playing) startLoop(); });
   }
 }
 

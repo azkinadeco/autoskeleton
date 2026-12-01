@@ -1,35 +1,26 @@
 /**
- * Page: Unified AI & Video -> Sprite Sheet
- * Combines Video-to-SpriteSheet extractor + AutoSprite Cloud API & Free I2V links on 1 clean page.
+ * Page: Video -> Sprite Sheet (Focused, ultra-light — NO duplicated AutoSprite form!)
  */
 import { initVideoToSheet } from '../ui/videoToSheet.js';
-import { initCloud } from '../ui/cloud.js';
 import { loadWorkspaceState } from '../ui/assetGallery.js';
 
-let activeWs = null;
-const lblSprite = document.getElementById('lblActiveSpriteName');
-
+let charName = 'sprite';
 loadWorkspaceState().then((ws) => {
-  activeWs = ws;
-  if (lblSprite) {
-    lblSprite.textContent = ws?.name
-      ? `Sprite aktif siap upload: ${ws.name}`
-      : 'Pilih karakter di halaman 1. Characters terlebih dahulu jika ingin upload langsung.';
-  }
+  if (ws?.name) charName = ws.name;
 });
 
-const v2s = initVideoToSheet({ getCharName: () => activeWs?.name || 'sprite' });
+const v2s = initVideoToSheet({ getCharName: () => charName });
 v2s.setActive(true);
 
-initCloud({
-  getName: () => activeWs?.name || 'hero',
-  getSpriteBlob: async () => {
-    const url = activeWs?.processedDataUrl || activeWs?.rawDataUrl;
-    if (!url) return null;
-    const res = await fetch(url);
-    return await res.blob();
-  },
-  onOpenVideoSheet: () => {
-    document.getElementById('videoSheetView')?.scrollIntoView({ behavior: 'smooth' });
-  },
+const btnComfy = document.getElementById('btnFreeCheckComfy');
+const lblFree = document.getElementById('lblFreeAiStatus');
+btnComfy?.addEventListener('click', async () => {
+  if (lblFree) lblFree.textContent = 'Mengecek ComfyUI lokal di http://127.0.0.1:8188...';
+  try {
+    const r = await fetch('http://127.0.0.1:8188/system_stats');
+    if (r.ok && lblFree) lblFree.textContent = 'ComfyUI Lokal terhubung (127.0.0.1:8188)! Generate video lalu drop di atas.';
+    else throw new Error('HTTP ' + r.status);
+  } catch {
+    if (lblFree) lblFree.textContent = 'ComfyUI lokal belum aktif di port 8188. Kamu bisa pakai link Hugging Face gratis di atas.';
+  }
 });

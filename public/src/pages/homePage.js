@@ -205,14 +205,33 @@ function loadImg(src) {
   });
 }
 
+function resizeImageToDataUrl(img, maxDim = 512) {
+  let w = img.naturalWidth || img.width;
+  let h = img.naturalHeight || img.height;
+  if (w > maxDim || h > maxDim) {
+    const s = maxDim / Math.max(w, h);
+    w = Math.max(1, Math.round(w * s));
+    h = Math.max(1, Math.round(h * s));
+  }
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(img, 0, 0, w, h);
+  return c.toDataURL('image/png');
+}
+
 async function handleUpload(fileList) {
   const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
   if (!files.length) return;
   let lastRec = null;
   for (const file of files) {
     try {
-      const dataUrl = await readDataUrl(file);
-      const img = await loadImg(dataUrl);
+      const rawUrl = await readDataUrl(file);
+      const img = await loadImg(rawUrl);
+      // Downscale huge 3MB+ PNGs to <=512px (~120KB) before storing in IndexedDB!
+      const dataUrl = resizeImageToDataUrl(img, 512);
       const rec = {
         id: `asset_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         name: file.name.replace(/\.[^/.]+$/, ''),
