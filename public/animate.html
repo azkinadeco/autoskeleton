@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto Skeleton — Animate</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand brand-link" href="./index.html">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="5" r="2.5"/><line x1="12" y1="7.5" x2="12" y2="15"/><line x1="7" y1="10.5" x2="17" y2="10.5"/><line x1="12" y1="15" x2="8.5" y2="21"/><line x1="12" y1="15" x2="15.5" y2="21"/>
+          </svg>
+        </div>
+        <h1>Auto Skeleton</h1>
+      </a>
+
+      <nav class="mode-tabs" aria-label="Langkah Kerja">
+        <a class="tab-btn" href="./index.html">1. Characters</a>
+        <a class="tab-btn active" href="./animate.html" aria-current="page">2. Animate</a>
+        <a class="tab-btn" href="./export.html" id="navExportLink">3. Export</a>
+        <a class="tab-btn" href="./pivot.html">Fix Pivot</a>
+        <a class="tab-btn" href="./ai.html">AI &amp; Video</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <div class="quota-pill hidden" id="topQuotaPill" title="Sisa Kuota AutoSprite AI">
+          <span class="quota-dot" id="topQuotaDot"></span>
+          <span id="topQuotaText">—</span>
+        </div>
+        <button class="btn btn-primary" id="btnGotoExport" type="button">Export →</button>
+      </div>
+    </header>
+
+    <main class="studio-grid">
+      <aside class="panel panel-left">
+        <!-- Active Character + Engine Selector -->
+        <section class="card">
+          <div class="card-head">
+            <h3 id="lblActiveChar">Karakter</h3>
+            <a class="btn btn-ghost btn-xs" href="./index.html">Ganti</a>
+          </div>
+          <div class="type-pill-bar full" role="group" aria-label="Pilih Engine Animasi">
+            <button class="type-pill active" id="btnEngineAutoSprite" type="button" title="Hasil frame-by-frame AI asli seperti Contoh 2">AutoSprite AI</button>
+            <button class="type-pill" id="btnEngineLocal" type="button" title="Preview cepat gratis offline (0 kredit)">Lokal (Gratis)</button>
+          </div>
+        </section>
+
+        <!-- AUTOSPRITE AI ENGINE PANEL (0% CPU Mesh Lag!) -->
+        <div id="panelAutoSprite">
+          <section class="card">
+            <div class="card-head">
+              <h3>Kuota AutoSprite</h3>
+              <button class="btn btn-ghost btn-xs" id="btnRefreshQuota" type="button">Cek</button>
+            </div>
+            <div class="quota-box">
+              <div class="quota-row">
+                <strong id="lblQuotaPct">—%</strong>
+                <span class="muted" id="lblQuotaCredits">Belum terhubung</span>
+              </div>
+              <div class="quota-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="quotaBarWrap">
+                <div class="quota-fill" id="quotaBarFill" style="width:0%"></div>
+              </div>
+              <div class="muted" id="lblQuotaRuns" style="margin-top:6px">Masukkan API key vspk_... untuk cek sisa kuota</div>
+            </div>
+
+            <details class="adv" id="detApiKey" style="margin-top:10px" open>
+              <summary>API Key AutoSprite</summary>
+              <div class="btn-row" style="margin-bottom:6px">
+                <input type="password" id="inpAsApiKey" placeholder="vspk_..." autocomplete="off" />
+                <button class="btn btn-secondary btn-sm" id="btnSaveAsKey" type="button" style="flex:0 0 auto">Simpan</button>
+              </div>
+              <div class="field-group" style="margin-bottom:0">
+                <label for="inpQuotaMax">Total kuota awal paket (untuk hitung %)</label>
+                <input type="text" id="inpQuotaMax" placeholder="otomatis / cth: 100" />
+              </div>
+            </details>
+          </section>
+
+          <section class="card">
+            <h3>Generate via AutoSprite AI</h3>
+            <div class="field-group">
+              <label for="selAsKind">Jenis Gerakan</label>
+              <select id="selAsKind">
+                <option value="attack" selected>Attack (Custom / Slash)</option>
+                <option value="idle">Idle (Stand / Napas)</option>
+                <option value="walk">Walk (Jalan)</option>
+                <option value="run">Run (Lari)</option>
+                <option value="jump">Jump (Lompat)</option>
+                <option value="death">Death (KO)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="inpAsPrompt">Prompt Tambahan (Opsional)</label>
+              <input type="text" id="inpAsPrompt" placeholder="cth: heroic pink sword crescent slash, flowing hair" />
+            </div>
+            <div class="field-group">
+              <label for="selAsTier">Kualitas &amp; Biaya Kredit</label>
+              <select id="selAsTier">
+                <option value="turbo" selected>Turbo — 5 kredit (Hemat &amp; Cepat)</option>
+                <option value="pro">Pro — 15 kredit (Detail Tinggi)</option>
+                <option value="max">Max — 35 kredit (Maksimal)</option>
+              </select>
+            </div>
+            <label class="toggle-label" style="margin-bottom:8px">
+              <input type="checkbox" id="chkAsHumanoid" checked />
+              <span>Karakter Humanoid</span>
+            </label>
+            <button class="btn btn-primary btn-block" id="btnGenerateAs" type="button">Generate via AutoSprite AI</button>
+            <div class="muted" id="lblAsStatus" aria-live="polite">Hasil akan langsung diputar di stage (gaya 5×5 seperti Contoh 2).</div>
+            <div class="cloud-links" id="asResultLinks"></div>
+          </section>
+
+          <section class="card hidden" id="asSheetControlsCard">
+            <h3>Player Sprite Sheet AI</h3>
+            <div class="btn-row" style="margin-bottom:8px">
+              <div class="field-group" style="flex:1;margin-bottom:0">
+                <label for="selAsCols">Kolom</label>
+                <select id="selAsCols"><option value="5" selected>5 (5×5)</option><option value="4">4 (4×4)</option><option value="6">6</option><option value="8">8</option></select>
+              </div>
+              <div class="field-group" style="flex:1;margin-bottom:0">
+                <label for="selAsRows">Baris</label>
+                <select id="selAsRows"><option value="5" selected>5 (5×5)</option><option value="4">4 (4×4)</option><option value="1">1 (Strip)</option><option value="2">2</option></select>
+              </div>
+            </div>
+            <div class="slider-group" style="margin-bottom:0">
+              <div class="slider-header"><span>FPS Preview</span><span id="valAsFps">14 fps</span></div>
+              <input type="range" id="rngAsFps" min="4" max="24" step="1" value="14" />
+            </div>
+          </section>
+        </div>
+
+        <!-- INSTANT LOCAL ENGINE PANEL (Lazy-loaded ONLY when clicked!) -->
+        <div id="panelLocal" class="hidden">
+          <section class="card">
+            <div class="card-head">
+              <h3>Mode Adaptasi Lokal</h3>
+              <a class="btn btn-ghost btn-xs" href="./pivot.html">Fix Pivot</a>
+            </div>
+            <div class="type-pill-bar full" role="group" aria-label="Mode adaptasi gambar">
+              <button class="type-pill active" id="btnModeHumanoid" type="button">Humanoid</button>
+              <button class="type-pill" id="btnModeCreature" type="button">Creature / Bebas</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <h3>Pilih Gerakan (Gratis)</h3>
+            <div class="anim-grid" id="animGrid"></div>
+          </section>
+
+          <section class="card">
+            <h3>Kecepatan &amp; Gerak</h3>
+            <div class="slider-group">
+              <div class="slider-header"><span>Kecepatan</span><span id="valSpeed">1.00x</span></div>
+              <input type="range" id="rngSpeed" min="0.2" max="2.5" step="0.05" value="1.0" />
+            </div>
+            <div class="slider-group" style="margin-bottom:0">
+              <div class="slider-header"><span>Intensitas Gerak</span><span id="valIntensity">100%</span></div>
+              <input type="range" id="rngIntensity" min="0.2" max="1.6" step="0.05" value="1.0" />
+            </div>
+          </section>
+
+          <section class="card">
+            <details class="adv">
+              <summary>Efek &amp; Opsi Visual</summary>
+              <div class="field-group">
+                <label for="selSlashColor">Warna Efek Tebasan</label>
+                <select id="selSlashColor">
+                  <option value="">Otomatis (Sesuai Senjata)</option>
+                  <option value="#ff3b78">Pink Crimson</option>
+                  <option value="#38bdf8">Cyan Frost</option>
+                  <option value="#facc15">Gold Thunder</option>
+                  <option value="#4ade80">Emerald Wind</option>
+                  <option value="#c084fc">Purple Void</option>
+                </select>
+              </div>
+              <div class="slider-group">
+                <div class="slider-header"><span>Squash &amp; Stretch</span><span id="valSquash">100%</span></div>
+                <input type="range" id="rngSquash" min="0" max="2.0" step="0.05" value="1.0" />
+              </div>
+              <div class="slider-group">
+                <div class="slider-header"><span>Zoom Stage</span><span id="valZoom">115%</span></div>
+                <input type="range" id="rngZoom" min="0.5" max="2.4" step="0.05" value="1.15" />
+              </div>
+              <div class="chip-grid">
+                <label class="toggle-label"><input type="checkbox" id="chkShowVfx" checked /><span>Efek Slash</span></label>
+                <label class="toggle-label"><input type="checkbox" id="chkShowSkeleton" /><span>Tampil Pin</span></label>
+                <label class="toggle-label"><input type="checkbox" id="chkFlipX" /><span>Flip X</span></label>
+                <label class="toggle-label"><input type="checkbox" id="chkPixelArt" /><span>Pixel Art</span></label>
+              </div>
+            </details>
+          </section>
+        </div>
+      </aside>
+
+      <section class="viewport-wrap">
+        <div class="viewport-stage bg-studio" id="viewportStage">
+          <canvas id="glCanvas" class="stage-canvas"></canvas>
+          <canvas id="overlayCanvas" class="stage-canvas"></canvas>
+
+          <div class="viewport-hint" id="viewportHint" aria-live="polite">Memuat karakter...</div>
+
+          <div class="backdrop-switcher" id="backdropSwitcher" role="group" aria-label="Latar preview">
+            <button class="bg-swatch active" type="button" data-bg="bg-studio" style="background: radial-gradient(circle, #222638 0%, #0b0c12 100%);" aria-label="Latar studio"></button>
+            <button class="bg-swatch" type="button" data-bg="bg-checker" style="background: repeating-conic-gradient(#1f2433 0% 25%, #14171f 0% 50%) 50% / 10px 10px;" aria-label="Latar transparan"></button>
+            <button class="bg-swatch" type="button" data-bg="bg-grass" style="background: linear-gradient(180deg,#1d2d44 50%,#1b3a2d 50%);" aria-label="Latar arena"></button>
+            <button class="bg-swatch" type="button" data-bg="bg-light" style="background: #e8ecf2;" aria-label="Latar terang"></button>
+          </div>
+        </div>
+
+        <div class="timeline-bar" id="timelineBar">
+          <button class="btn btn-primary btn-sm" id="btnPlayPause" type="button">Pause</button>
+          <div class="timeline-scrubber">
+            <input type="range" id="rngTimeline" min="0" max="1000" value="0" aria-label="Timeline frame" />
+          </div>
+          <span class="timeline-info" id="lblFrameInfo">1 / 25</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./src/pages/animatePage.js"></script>
+</body>
+</html>

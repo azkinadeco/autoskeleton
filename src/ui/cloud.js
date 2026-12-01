@@ -92,7 +92,11 @@ export function initCloud({ getSpriteBlob, getName, onOpenVideoSheet }) {
     try {
       const d = await api('/account');
       credits = d.credits ?? d.balance ?? null;
-      els.info.textContent = `Saldo: ${credits} kredit${d.plan ? ' • plan ' + d.plan : ''}`;
+      const apiMax = Number(d.maxCredits ?? d.monthlyCredits ?? d.totalCredits ?? d.planCredits ?? 0);
+      let max = Math.max(apiMax, Number(localStorage.getItem('as_quota_max') || 0), Number(credits || 0));
+      if (max > 0) localStorage.setItem('as_quota_max', String(max));
+      const pct = max > 0 && credits != null ? Math.round((credits / max) * 100) : null;
+      els.info.textContent = `Saldo: ${credits} / ${max} kredit (${pct != null ? pct + '%' : '—'})${d.plan ? ' • plan ' + d.plan : ''}`;
       renderBadge();
     } catch (e) { els.info.textContent = '⚠ ' + e.message; }
     updateEstimate();
@@ -103,9 +107,10 @@ export function initCloud({ getSpriteBlob, getName, onOpenVideoSheet }) {
   els.extra.addEventListener('input', updateEstimate);
   els.tier.addEventListener('change', updateEstimate);
   els.check.addEventListener('click', checkCredits);
-  els.open.addEventListener('click', () => { modal.classList.remove('hidden'); updateEstimate(); if (els.key.value && credits == null) checkCredits(); });
-  els.close.addEventListener('click', () => modal.classList.add('hidden'));
-  modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
+  els.open?.addEventListener('click', () => { modal.classList.remove('hidden'); updateEstimate(); if (els.key.value && credits == null) checkCredits(); });
+  els.close?.addEventListener('click', () => modal.classList.add('hidden'));
+  if (els.open) modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
+  else { updateEstimate(); if (els.key.value && credits == null) checkCredits(); }
   els.charInfo.textContent = charId ? `Karakter tersimpan: ${charId}` : 'Belum ada karakter di cloud';
 
   els.upload.addEventListener('click', async () => {

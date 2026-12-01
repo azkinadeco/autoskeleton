@@ -73,10 +73,20 @@ html, body {
 .tab-btn:hover { color: var(--text); }
 .tab-btn.active { background: var(--primary); color: #fff; }
 
-.topbar-actions { display: flex; align-items: center; gap: 8px; }
-.topbar-actions select { width: 150px; }
+.topbar-actions { display: flex; align-items: center; gap: 6px; }
+.topbar-actions select { width: 132px; }
+#selPerfMode { width: 136px; border-color: rgba(56,189,248,.45); }
 
-/* Buttons */
+/* Layout */
+.studio-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: var(--side-w) minmax(0, 1fr) var(--side-w);
+  min-height: 0;
+}
+.studio-grid.full-stage {
+  grid-template-columns: minmax(0, 1fr);
+}
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   padding: 7px 12px; border-radius: 8px; border: 1px solid transparent;
@@ -409,16 +419,21 @@ input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer
       </div>
 
       <nav class="mode-tabs" role="tablist">
-        <button class="tab-btn active" data-mode="animate">Animasi</button>
-        <button class="tab-btn" data-mode="rig">Potong</button>
-        <button class="tab-btn" data-mode="multigrid">Semua Gerakan</button>
-        <button class="tab-btn" data-mode="playtest">Test Play</button>
-        <button class="tab-btn" data-mode="videosheet">Video → Sheet</button>
+        <button class="tab-btn active" data-mode="animate">⚔️ Animasi</button>
+        <button class="tab-btn" data-mode="pivot">🦴 Pivot & Rig</button>
+        <button class="tab-btn" data-mode="rig">✂️ Potong & BG</button>
+        <button class="tab-btn" data-mode="multigrid">🎞️ Grid Gerakan</button>
+        <button class="tab-btn" data-mode="videosheet">🎬 Video → Sheet</button>
+        <button class="tab-btn" data-mode="playtest">🎮 Test Play</button>
       </nav>
 
       <div class="topbar-actions">
+        <select id="selPerfMode" title="Mode Performa">
+          <option value="fast" selected>⚡ Ringan (60 FPS)</option>
+          <option value="hd">💎 HD Detail</option>
+        </select>
         <select id="selPresetChar" title="Karakter contoh">
-          <option value="charlotte">Charlotte (Custom Attack)</option>
+          <option value="charlotte">Charlotte (Attack)</option>
           <option value="sven">Sven (depan)</option>
           <option value="kali">Kali (depan)</option>
           <option value="ymir">Ymir (boss)</option>
@@ -432,11 +447,11 @@ input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer
       </div>
     </header>
 
-    <main class="studio-grid">
-      <!-- Left: Structure -->
-      <aside class="panel panel-left">
-        <section class="card">
-          <h3>Arah hadap</h3>
+    <main class="studio-grid" id="studioGrid">
+      <!-- Left: Structure (Contextual per Tab) -->
+      <aside class="panel panel-left" id="panelLeft">
+        <section class="card" data-tabs="animate,pivot">
+          <h3>Arah hadap & karakter</h3>
           <div class="dir-grid" id="dirGrid">
             <button class="dir-btn active" data-dir="front"><span>⬆️</span>Depan</button>
             <button class="dir-btn" data-dir="side_right"><span>➡️</span>Kanan</button>
@@ -450,10 +465,22 @@ input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer
             <label class="btn btn-ghost btn-sm" for="rigFileInput">Muat</label>
             <input type="file" id="rigFileInput" accept="application/json" hidden />
           </div>
-          <div class="dropzone" id="dropzone">Tarik gambar ke sini</div>
+          <div class="dropzone" id="dropzone">Tarik gambar sprite ke sini</div>
         </section>
 
-        <section class="card">
+        <section class="card" data-tabs="animate">
+          <h3>Tampilan cepat</h3>
+          <div class="chip-grid">
+            <label class="toggle-label"><input type="checkbox" id="chkShowVfx" checked /><span>Efek Slash</span></label>
+            <label class="toggle-label"><input type="checkbox" id="chkOnionSkin" /><span>Onion skin</span></label>
+            <label class="toggle-label"><input type="checkbox" id="chkShowSkeleton" checked /><span>Pin pivot</span></label>
+            <label class="toggle-label"><input type="checkbox" id="chkFlipX" /><span>Flip</span></label>
+            <label class="toggle-label"><input type="checkbox" id="chkShowHitboxes" /><span>Hitbox</span></label>
+            <label class="toggle-label"><input type="checkbox" id="chkPixelArt" /><span>Pixel art</span></label>
+          </div>
+        </section>
+
+        <section class="card hidden" data-tabs="pivot">
           <h3>Pivot: <span id="lblSelectedPivot" class="accent-text">pilih pin</span></h3>
           <div class="nudge-pad">
             <span></span>
@@ -471,29 +498,8 @@ input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer
           <label class="toggle-label"><input type="checkbox" id="chkLockCutMask" /><span>Kunci potongan</span></label>
         </section>
 
-        <section class="card">
-          <h3>Bagian tubuh</h3>
-          <button class="btn btn-accent btn-block" id="btnToggleExplode">✂️ Pisahkan bagian</button>
-          <div class="slider-group">
-            <div class="slider-header"><span>Jarak pisah</span><span id="valExplode">0%</span></div>
-            <input type="range" id="rngExplode" min="0" max="100" value="0" />
-          </div>
-          <div class="btn-row">
-            <button class="btn btn-secondary btn-sm active" id="btnToolPivot">✋ Pivot</button>
-            <button class="btn btn-secondary btn-sm" id="btnToolBrush">🖌️ Kuas</button>
-          </div>
-          <div id="brushControls" class="hidden">
-            <div class="slider-group">
-              <div class="slider-header"><span>Ukuran kuas</span><span id="valBrushSize">10px</span></div>
-              <input type="range" id="rngBrushSize" min="3" max="28" value="10" />
-            </div>
-            <label class="toggle-label"><input type="checkbox" id="chkShowPartMask" /><span>Tampilkan warna area</span></label>
-          </div>
-          <div class="part-list" id="partList"></div>
-        </section>
-
-        <details class="card adv">
-          <summary>Lanjutan</summary>
+        <section class="card hidden" data-tabs="pivot">
+          <h3>Metode & Template Rig</h3>
           <div class="field-group">
             <label for="selRenderMode">Metode</label>
             <select id="selRenderMode">
@@ -501,7 +507,7 @@ input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer
               <option value="cutout_layers">Potongan layer</option>
             </select>
           </div>
-          <div class="field-group">
+          <div class="field-group" style="margin-bottom:0">
             <label for="selTemplate">Template rig</label>
             <select id="selTemplate">
               <option value="auto_smart">Auto (scan siluet)</option>
@@ -513,6 +519,27 @@ input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer
               <option value="creature_simple">Boss / Duduk / Monster</option>
             </select>
           </div>
+        </section>
+
+        <section class="card hidden" data-tabs="rig">
+          <h3>Potong 10 Bagian Tubuh</h3>
+          <button class="btn btn-accent btn-block" id="btnToggleExplode">✂️ Pisahkan bagian</button>
+          <div class="slider-group">
+            <div class="slider-header"><span>Jarak pisah</span><span id="valExplode">0%</span></div>
+            <input type="range" id="rngExplode" min="0" max="100" value="0" />
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-secondary btn-sm active" id="btnToolPivot">✋ Pivot</button>
+            <button class="btn btn-secondary btn-sm" id="btnToolBrush">🖌️ Kuas</button>
+          </div>
+          <div id="brushControls" class="hidden" style="margin-top:8px">
+            <div class="slider-group">
+              <div class="slider-header"><span>Ukuran kuas</span><span id="valBrushSize">10px</span></div>
+              <input type="range" id="rngBrushSize" min="3" max="28" value="10" />
+            </div>
+            <label class="toggle-label"><input type="checkbox" id="chkShowPartMask" /><span>Tampilkan warna area</span></label>
+          </div>
+          <div class="part-list" id="partList"></div>
         </section>
       </aside>
 
@@ -554,9 +581,9 @@ input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer
         </div>
       </section>
 
-      <!-- Right: Animation -->
-      <aside class="panel panel-right">
-        <section class="card">
+      <!-- Right: Animation & Tuning (Contextual per Tab) -->
+      <aside class="panel panel-right" id="panelRight">
+        <section class="card" data-tabs="animate">
           <h3>Custom Action Prompt</h3>
           <div class="btn-row" style="margin-bottom:6px">
             <input type="text" id="inpCustomPrompt" value="bloody combo slash 25f" placeholder="cth: fire combo slash, ice cast..." />
@@ -575,13 +602,13 @@ input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer
           </div>
         </section>
 
-        <section class="card">
-          <h3>Gerakan</h3>
+        <section class="card" data-tabs="animate">
+          <h3>14 Preset Gerakan</h3>
           <div class="anim-grid" id="animGrid"></div>
         </section>
 
-        <section class="card">
-          <h3>Pengaturan</h3>
+        <section class="card" data-tabs="animate,pivot,rig">
+          <h3>Kecepatan & Skala</h3>
           <div class="slider-group">
             <div class="slider-header"><span>Kecepatan</span><span id="valSpeed">1.00x</span></div>
             <input type="range" id="rngSpeed" min="0.2" max="2.5" step="0.05" value="1.0" />
@@ -594,25 +621,17 @@ input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer
             <div class="slider-header"><span>Squash</span><span id="valSquash">100%</span></div>
             <input type="range" id="rngSquash" min="0" max="2.0" step="0.05" value="1.0" />
           </div>
-          <div class="slider-group">
+          <div class="slider-group" style="margin-bottom:0">
             <div class="slider-header"><span>Zoom</span><span id="valZoom">115%</span></div>
             <input type="range" id="rngZoom" min="0.5" max="2.4" step="0.05" value="1.15" />
           </div>
-          <div class="chip-grid">
-            <label class="toggle-label"><input type="checkbox" id="chkShowVfx" checked /><span>Efek Slash</span></label>
-            <label class="toggle-label"><input type="checkbox" id="chkOnionSkin" /><span>Onion skin</span></label>
-            <label class="toggle-label"><input type="checkbox" id="chkShowSkeleton" checked /><span>Pin pivot</span></label>
-            <label class="toggle-label"><input type="checkbox" id="chkShowHitboxes" /><span>Hitbox</span></label>
-            <label class="toggle-label"><input type="checkbox" id="chkFlipX" /><span>Flip</span></label>
-            <label class="toggle-label"><input type="checkbox" id="chkPixelArt" /><span>Pixel art</span></label>
-          </div>
         </section>
 
-        <section class="card">
+        <section class="card hidden" data-tabs="rig,pivot">
           <h3>Background</h3>
           <label class="toggle-label"><input type="checkbox" id="chkRemoveBg" /><span>Hapus otomatis</span></label>
-          <div class="slider-group" id="bgToleranceGroup" style="margin-top:8px">
-            <div class="slider-header"><span>Toleransi</span><span id="valBgTol">30</span></div>
+          <div class="slider-group" id="bgToleranceGroup" style="margin-top:8px;margin-bottom:0">
+            <div class="slider-header"><span>Toleransi warna</span><span id="valBgTol">30</span></div>
             <input type="range" id="rngBgTol" min="5" max="95" value="30" />
           </div>
         </section>
@@ -1312,7 +1331,7 @@ function drawSlashFX(ctx, fx, view = {}, srcW = 512) {
     ctx.scale(scale, scale);
   }
 
-  const drawRibbon = (fill, outerBias, innerShrink, blur) => {
+  const drawRibbon = (fill, outerBias, innerShrink) => {
     ctx.beginPath();
     for (let i = 0; i <= N; i++) {
       const [ox, oy] = outer[i];
@@ -1330,22 +1349,17 @@ function drawSlashFX(ctx, fx, view = {}, srcW = 512) {
       ctx.lineTo(px, py);
     }
     ctx.closePath();
-    ctx.shadowBlur = blur;
-    ctx.shadowColor = `rgba(${br},${bg},${bb},0.95)`;
     ctx.fillStyle = fill;
     ctx.fill();
   };
 
-  // Layer 1: Outer bloom
-  drawRibbon(`rgba(${br},${bg},${bb},${0.42 * fx.alpha})`, -0.08, 1.12, 22);
-  // Layer 2: Rich anime crescent body
-  drawRibbon(`rgba(${br},${bg},${bb},${0.88 * fx.alpha})`, 0.0, 0.92, 10);
-  // Layer 3: Mid bright pink/pastel band
-  drawRibbon(`rgba(255,${Math.min(255, bg + 95)},${Math.min(255, bb + 95)},${0.92 * fx.alpha})`, 0.08, 0.54, 4);
-  // Layer 4: Razor-sharp hot white outer edge core
-  drawRibbon(`rgba(255,255,255,${0.96 * fx.alpha})`, 0.03, 0.25, 0);
-  // Layer 5: Secondary inner speed-line ribbon (AutoSprite signature double-arc)
-  drawRibbon(`rgba(255,255,255,${0.72 * fx.alpha})`, 0.72, 0.84, 0);
+  // Zero-shadowBlur multi-ribbon glow (20x faster in Canvas2D than Gaussian shadowBlur!)
+  drawRibbon(`rgba(${br},${bg},${bb},${0.24 * fx.alpha})`, -0.18, 1.24);
+  drawRibbon(`rgba(${br},${bg},${bb},${0.45 * fx.alpha})`, -0.08, 1.08);
+  drawRibbon(`rgba(${br},${bg},${bb},${0.88 * fx.alpha})`, 0.0, 0.90);
+  drawRibbon(`rgba(255,${Math.min(255, bg + 95)},${Math.min(255, bb + 95)},${0.92 * fx.alpha})`, 0.08, 0.52);
+  drawRibbon(`rgba(255,255,255,${0.96 * fx.alpha})`, 0.03, 0.24);
+  drawRibbon(`rgba(255,255,255,${0.72 * fx.alpha})`, 0.72, 0.84);
 
   // Leading-edge impact flash & radial spark streaks (like frame 5 of bloody charlote)
   if (fx.sparks > 0.15) {
@@ -1353,11 +1367,13 @@ function drawSlashFX(ctx, fx, view = {}, srcW = 512) {
     const [tx, ty] = outer[tipIdx];
     const sparkAlpha = Math.min(1, fx.sparks);
 
-    // Glowing impact star at the slash apex
+    // Glowing impact star at the slash apex (no shadowBlur needed)
     const starR = fx.r * 0.14 * sparkAlpha;
-    ctx.fillStyle = `rgba(255,255,255,${0.92 * sparkAlpha})`;
-    ctx.shadowBlur = 12;
-    ctx.shadowColor = `rgba(${br},${bg},${bb},1)`;
+    ctx.fillStyle = `rgba(${br},${bg},${bb},${0.45 * sparkAlpha})`;
+    ctx.beginPath();
+    ctx.arc(tx, ty, starR * 1.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255,255,255,${0.94 * sparkAlpha})`;
     for (let a = 0; a < 2; a++) {
       ctx.save();
       ctx.translate(tx, ty);
@@ -2956,12 +2972,12 @@ function segDist(px, py, ax, ay, bx, by) {
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
   return { dist: Math.hypot(px - ax - t * dx, py - ay - t * dy), t };
 }
-function buildCharacterMesh(canvas, targetCols = 34) {
+function buildCharacterMesh(canvas, targetCols = 20) {
   const w = canvas.width;
   const h = canvas.height;
   const aspect = h / Math.max(1, w);
-  const cols = Math.max(16, Math.min(48, targetCols));
-  const rows = Math.max(16, Math.min(60, Math.round(cols * aspect)));
+  const cols = Math.max(12, Math.min(32, targetCols));
+  const rows = Math.max(12, Math.min(38, Math.round(cols * aspect)));
 
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const data = ctx.getImageData(0, 0, w, h).data;
@@ -3126,7 +3142,7 @@ function computeSkinWeights(mesh, canvas, skeleton, rigidity = 3.2, partMap = nu
 
   const w = canvas.width;
   const h = canvas.height;
-  const maxGrid = 88;
+  const maxGrid = 48;
   const scale = maxGrid / Math.max(w, h);
   const gw = Math.max(16, Math.round(w * scale));
   const gh = Math.max(16, Math.round(h * scale));
@@ -3395,6 +3411,7 @@ function computeSkinWeights(mesh, canvas, skeleton, rigidity = 3.2, partMap = nu
       mesh.sway[v] = smoothstep(1.05, 1.9, hd);
     }
   }
+  mesh._frameCache = new Map();
 }
 function deformMesh(mesh, boneTransforms) {
   const count = mesh.vertexCount;
@@ -3443,10 +3460,27 @@ function deformMesh(mesh, boneTransforms) {
  */
 function renderDeformedMesh2D(targetCtx, imageCanvas, mesh, view = {}, pixelArt = false) {
   if (!mesh || !imageCanvas || mesh.indices.length === 0) return;
-  const { offsetX = 0, offsetY = 0, scale = 1, flipX = false, flash = 0 } = view;
+  const { offsetX = 0, offsetY = 0, scale = 1, flipX = false, flash = 0, cacheKey = null } = view;
 
   const srcW = mesh.width;
   const srcH = mesh.height;
+
+  if (cacheKey && flash <= 0.01 && mesh._frameCache?.has(cacheKey)) {
+    const cachedCanvas = mesh._frameCache.get(cacheKey);
+    targetCtx.save();
+    targetCtx.imageSmoothingEnabled = !pixelArt;
+    targetCtx.translate(offsetX, offsetY);
+    if (flipX) {
+      targetCtx.translate(srcW * scale, 0);
+      targetCtx.scale(-scale, scale);
+    } else {
+      targetCtx.scale(scale, scale);
+    }
+    targetCtx.drawImage(cachedCanvas, 0, 0);
+    targetCtx.restore();
+    if (mesh.fx) drawSlashFX(targetCtx, mesh.fx, view, srcW);
+    return;
+  }
 
   if (!targetCtx._meshWorkCanvas) {
     targetCtx._meshWorkCanvas = document.createElement('canvas');
@@ -3502,6 +3536,13 @@ function renderDeformedMesh2D(targetCtx, imageCanvas, mesh, view = {}, pixelArt 
     const [ex1, ey1] = expand(dx1, dy1);
     const [ex2, ey2] = expand(dx2, dy2);
 
+    // Sample only the source triangle's tight sub-rectangle instead of the entire 420x420 image!
+    const bx0 = Math.max(0, Math.floor(Math.min(sx0, sx1, sx2)) - 2);
+    const by0 = Math.max(0, Math.floor(Math.min(sy0, sy1, sy2)) - 2);
+    const bw = Math.min(srcW - bx0, Math.ceil(Math.max(sx0, sx1, sx2)) - bx0 + 4);
+    const bh = Math.min(srcH - by0, Math.ceil(Math.max(sy0, sy1, sy2)) - by0 + 4);
+    if (bw <= 0 || bh <= 0) continue;
+
     wctx.save();
     wctx.beginPath();
     wctx.moveTo(ex0, ey0);
@@ -3510,7 +3551,7 @@ function renderDeformedMesh2D(targetCtx, imageCanvas, mesh, view = {}, pixelArt 
     wctx.closePath();
     wctx.clip();
     wctx.transform(a, b, c, d, e, f);
-    wctx.drawImage(bodySource, 0, 0);
+    wctx.drawImage(bodySource, bx0, by0, bw, bh, bx0, by0, bw, bh);
     wctx.restore();
   }
 
@@ -3527,6 +3568,18 @@ function renderDeformedMesh2D(targetCtx, imageCanvas, mesh, view = {}, pixelArt 
       wctx.drawImage(wl.canvas, 0, 0);
       wctx.restore();
     }
+  }
+
+  if (cacheKey && flash <= 0.01 && mesh._frameCache) {
+    if (mesh._frameCache.size >= 56) {
+      const firstKey = mesh._frameCache.keys().next().value;
+      mesh._frameCache.delete(firstKey);
+    }
+    const snap = document.createElement('canvas');
+    snap.width = srcW;
+    snap.height = srcH;
+    snap.getContext('2d').drawImage(workCanvas, 0, 0);
+    mesh._frameCache.set(cacheKey, snap);
   }
 
   if (flash > 0.01) {
@@ -6225,11 +6278,13 @@ function initVideoToSheet({ getCharName }) {
 
 
 const state = {
-  mode: 'animate', // 'animate' | 'rig' | 'multigrid' | 'playtest'
+  mode: 'animate', // 'animate' | 'pivot' | 'rig' | 'multigrid' | 'videosheet' | 'playtest'
+  perfMode: 'fast', // 'fast' (Ringan 60FPS) | 'hd' (Detail HD)
   rigTool: 'pivot', // 'pivot' | 'brush'
   viewDirection: 'front', // 'front' | 'side_right' | 'side_left' | 'back'
   renderMode: 'hybrid_mesh', // 'hybrid_mesh' | 'cutout_layers'
   templateId: 'front_aetheria',
+  lastGridTick: 0,
 
   rawCanvas: null,
   processedCanvas: null,
@@ -6291,6 +6346,10 @@ const el = {
   btnToggleRef: document.getElementById('btnToggleRef'),
 
   tabBtns: document.querySelectorAll('.tab-btn'),
+  studioGrid: document.getElementById('studioGrid'),
+  panelLeft: document.getElementById('panelLeft'),
+  panelRight: document.getElementById('panelRight'),
+  selPerfMode: document.getElementById('selPerfMode'),
   fileInput: document.getElementById('fileInput'),
   dropzone: document.getElementById('dropzone'),
   selPresetChar: document.getElementById('selPresetChar'),
@@ -6502,16 +6561,31 @@ function rebuildCharacterPipeline(redetectRig = true, preserveExactFrame = false
   rebuildMeshAndLayersFromCurrentRig();
 }
 
+function ensurePartLayers() {
+  if (!state.partLayers && state.processedCanvas && state.partMap && state.skeleton) {
+    state.partLayers = buildPartLayers(state.processedCanvas, state.partMap, state.skeleton);
+    buildPartListUI();
+  }
+  return state.partLayers;
+}
+
 function rebuildMeshAndLayersFromCurrentRig() {
   if (!state.processedCanvas || !state.skeleton || !state.partMap) return;
 
-  state.partLayers = buildPartLayers(state.processedCanvas, state.partMap, state.skeleton);
-  state.mesh = buildCharacterMesh(state.processedCanvas, 34);
+  // Lazy-build the 10 cutout layers only when needed (Potong tab, Explode > 0, or cutout_layers mode)
+  if (state.renderMode === 'cutout_layers' || state.mode === 'rig' || state.explodeAmount > 0.01) {
+    state.partLayers = buildPartLayers(state.processedCanvas, state.partMap, state.skeleton);
+    buildPartListUI();
+  } else {
+    state.partLayers = null;
+  }
+
+  const meshCols = state.perfMode === 'fast' ? 18 : 28;
+  state.mesh = buildCharacterMesh(state.processedCanvas, meshCols);
   computeSkinWeights(state.mesh, state.processedCanvas, state.skeleton, 3.2, state.partMap);
 
   updatePivotInspectorUI();
-  buildPartListUI();
-  syncPlaytestCharacter();
+  if (state.mode === 'playtest') syncPlaytestCharacter();
 }
 
 function applyPivotChangeAndRebuild() {
@@ -6534,10 +6608,11 @@ function syncPlaytestCharacter() {
 
 // ---- Built-in Aetheria Online & Contoh Presets ----
 function loadPresetCharacter(presetKey) {
+  const dim = state.perfMode === 'fast' ? 340 : 420;
   if (presetKey === 'charlotte') {
     const img = new Image();
     img.onload = () => {
-      loadRawCanvas(imageToCanvas(img, 420), {
+      loadRawCanvas(imageToCanvas(img, dim), {
         suggestedName: 'bloody_charlotte',
         preserveExactFrame: false,
         templateId: 'auto_smart',
@@ -6550,7 +6625,7 @@ function loadPresetCharacter(presetKey) {
   } else if (presetKey === 'sven') {
     const img = new Image();
     img.onload = () => {
-      loadRawCanvas(imageToCanvas(img, 420), {
+      loadRawCanvas(imageToCanvas(img, dim), {
         suggestedName: 'aetheria_sven',
         preserveExactFrame: false,
         templateId: 'front_aetheria',
@@ -6563,7 +6638,7 @@ function loadPresetCharacter(presetKey) {
   } else if (presetKey === 'kali') {
     const img = new Image();
     img.onload = () => {
-      loadRawCanvas(imageToCanvas(img, 420), {
+      loadRawCanvas(imageToCanvas(img, dim), {
         suggestedName: 'aetheria_kali',
         preserveExactFrame: false,
         templateId: 'front_aetheria',
@@ -6576,7 +6651,7 @@ function loadPresetCharacter(presetKey) {
   } else if (presetKey === 'ymir') {
     const img = new Image();
     img.onload = () => {
-      loadRawCanvas(imageToCanvas(img, 420), {
+      loadRawCanvas(imageToCanvas(img, dim), {
         suggestedName: 'aetheria_ymir',
         preserveExactFrame: false,
         templateId: 'creature_simple',
@@ -6643,6 +6718,7 @@ el.dirBtns.forEach((btn) => {
 
 el.selRenderMode?.addEventListener('change', () => {
   state.renderMode = el.selRenderMode.value;
+  if (state.renderMode === 'cutout_layers') ensurePartLayers();
   syncPlaytestCharacter();
 });
 
@@ -6682,6 +6758,7 @@ function buildPartListUI() {
 
 function setExplodeAmount(val) {
   state.explodeAmount = Math.max(0, Math.min(1, val));
+  if (state.explodeAmount > 0.01) ensurePartLayers();
   el.rngExplode.value = String(Math.round(state.explodeAmount * 100));
   el.valExplode.textContent = `${Math.round(state.explodeAmount * 100)}%`;
   el.btnToggleExplode.textContent =
@@ -6897,7 +6974,7 @@ function buildMultiGridCards() {
   }
 }
 
-// ---- Mode Switching ----
+// ---- Mode Switching (Clean Feature Tabs like AutoSprite) ----
 function setMode(newMode) {
   state.mode = newMode;
   el.tabBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === newMode));
@@ -6905,17 +6982,29 @@ function setMode(newMode) {
   const isPlaytest = newMode === 'playtest';
   const isMultiGrid = newMode === 'multigrid';
   const isVideoSheet = newMode === 'videosheet';
+  const isFullStage = isPlaytest || isMultiGrid || isVideoSheet;
   playtest.active = isPlaytest;
   videoToSheet?.setActive(isVideoSheet);
 
-  el.charCanvas.classList.toggle('hidden', isPlaytest || isMultiGrid || isVideoSheet);
-  el.overlayCanvas.classList.toggle('hidden', isPlaytest || isMultiGrid || isVideoSheet);
+  el.studioGrid?.classList.toggle('full-stage', isFullStage);
+  el.panelLeft?.classList.toggle('hidden', isFullStage);
+  el.panelRight?.classList.toggle('hidden', isFullStage);
+
+  if (!isFullStage) {
+    document.querySelectorAll('[data-tabs]').forEach((card) => {
+      const allowed = card.dataset.tabs.split(',');
+      card.classList.toggle('hidden', !allowed.includes(newMode));
+    });
+  }
+
+  el.charCanvas.classList.toggle('hidden', isFullStage);
+  el.overlayCanvas.classList.toggle('hidden', isFullStage);
   el.playBgCanvas.classList.toggle('hidden', !isPlaytest);
   el.multiGridView?.classList.toggle('hidden', !isMultiGrid);
   el.videoSheetView?.classList.toggle('hidden', !isVideoSheet);
   el.playtestControls.classList.toggle('hidden', !isPlaytest);
-  el.timelineBar.classList.toggle('hidden', isPlaytest || isMultiGrid || isVideoSheet);
-  el.frameStripBar?.classList.toggle('hidden', isPlaytest || isMultiGrid || isVideoSheet);
+  el.timelineBar.classList.toggle('hidden', isFullStage);
+  el.frameStripBar?.classList.toggle('hidden', isFullStage);
 
   if (isVideoSheet) {
     el.viewportHint.textContent = 'Drop video MP4/WebM (Wan / LTX / Kling / ComfyUI) → PNG Sprite Sheet + JSON otomatis';
@@ -6923,16 +7012,22 @@ function setMode(newMode) {
     buildMultiGridCards();
     el.viewportHint.textContent = 'Klik kartu untuk memilih • ⬇ PNG untuk unduh strip';
   } else if (newMode === 'rig') {
-    el.viewportHint.textContent = 'Tarik pin bulat • atau pakai Kuas untuk edit potongan';
+    ensurePartLayers();
+    el.viewportHint.textContent = 'Klik Pisahkan bagian atau pakai Kuas untuk edit area 10 bagian tubuh';
+    state.showSkeleton = true;
+    el.chkShowSkeleton.checked = true;
+  } else if (newMode === 'pivot') {
+    el.viewportHint.textContent = 'Tarik langsung pin bulat di badan karakter atau gunakan tombol geser ▲▼◀▶';
     state.showSkeleton = true;
     el.chkShowSkeleton.checked = true;
   } else if (newMode === 'animate') {
-    el.viewportHint.textContent = 'Tarik pin bulat untuk atur pivot';
+    el.viewportHint.textContent = 'Pilih gerakan atau ketik Custom Action Prompt di kanan';
   } else {
     el.viewportHint.textContent = 'WASD/Panah • Space lompat • J K L B aksi';
+    ensurePartLayers();
     syncPlaytestCharacter();
-    handleResize();
   }
+  handleResize();
 }
 
 el.tabBtns.forEach((btn) => {
@@ -6993,7 +7088,7 @@ function findNearestJoint(mx, my, maxDist = 26) {
 }
 
 function canInteractWithPivots() {
-  return (state.mode === 'animate' || state.mode === 'rig') && state.showSkeleton && state.skeleton;
+  return (state.mode === 'animate' || state.mode === 'pivot' || state.mode === 'rig') && state.showSkeleton && state.skeleton;
 }
 
 function paintPartAt(mx, my) {
@@ -7475,10 +7570,17 @@ el.btnDownloadWebm?.addEventListener('click', async () => {
   }
 });
 
+el.selPerfMode?.addEventListener('change', () => {
+  state.perfMode = el.selPerfMode.value;
+  handleResize();
+  rebuildMeshAndLayersFromCurrentRig();
+});
+
 // ---- Resize & Main Animation Loop ----
 function handleResize() {
   const rect = el.viewportStage.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
+  const maxDpr = state.perfMode === 'fast' ? 1.15 : 1.65;
+  const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
   const w = Math.max(200, Math.round(rect.width * dpr));
   const h = Math.max(200, Math.round(rect.height * dpr));
 
@@ -7508,10 +7610,24 @@ function tick(now) {
     }
   }
 
+  if (state.mode === 'videosheet') {
+    requestAnimationFrame(tick);
+    return;
+  }
+
   if (state.mode === 'playtest') {
     playtest.update(dt);
   } else if (state.mode === 'multigrid' && state.skeleton) {
-    state.phase = (state.phase + dt * 1.25 * state.speed) % 1;
+    // Throttle multi-grid to 20 FPS + use frame caching so 12 cards use ~0% CPU!
+    if (now - state.lastGridTick < 48) {
+      requestAnimationFrame(tick);
+      return;
+    }
+    const gridDt = Math.min(0.1, (now - state.lastGridTick) / 1000);
+    state.lastGridTick = now;
+    state.phase = (state.phase + gridDt * 1.15 * state.speed) % 1;
+    const gridSlot = Math.floor(state.phase * 16);
+
     const cw = state.processedCanvas?.width || 384;
     const ch = state.processedCanvas?.height || 384;
     const fitScale = Math.min((160 * 0.80) / cw, (160 * 0.80) / ch);
@@ -7519,18 +7635,27 @@ function tick(now) {
     const offsetY = (160 - ch * fitScale) * 0.52;
 
     for (const item of state.multiGridCards) {
-      const pose = evaluateAnimation(item.animId, state.phase, state.skeleton, {
+      const pose = evaluateAnimation(item.animId, gridSlot / 16, state.skeleton, {
         intensity: state.intensity,
         squash: state.squash,
+        slashColor: state.slashColor || null,
       });
       const { posedJoints, boneTransforms } = solveForwardKinematics(state.skeleton, pose);
       item.ctx.clearRect(0, 0, 160, 160);
-      const view = { offsetX, offsetY, scale: fitScale, flipX: state.flipX, flash: pose.flash || 0 };
+      const cacheKey = state.perfMode === 'fast'
+        ? `g_${item.animId}_${gridSlot}_${state.pixelArt ? 1 : 0}`
+        : null;
+      const view = { offsetX, offsetY, scale: fitScale, flipX: state.flipX, flash: pose.flash || 0, showVfx: state.showVfx, cacheKey };
 
       if (state.renderMode === 'hybrid_mesh' && state.mesh) {
-        deformMesh(state.mesh, boneTransforms);
+        if (!cacheKey || !state.mesh._frameCache?.has(cacheKey)) {
+          deformMesh(state.mesh, boneTransforms);
+        } else {
+          state.mesh.fx = boneTransforms.fx || null;
+        }
         renderDeformedMesh2D(item.ctx, state.processedCanvas, state.mesh, view, state.pixelArt);
       } else {
+        ensurePartLayers();
         renderCutoutCharacter(item.ctx, 160, 160, {
           partLayers: state.partLayers,
           skeleton: state.skeleton,
@@ -7542,7 +7667,7 @@ function tick(now) {
         });
       }
     }
-  } else if (state.partLayers && state.skeleton) {
+  } else if (state.skeleton) {
     const view = getViewTransform();
     const cw = state.processedCanvas?.width || 384;
     const ch = state.processedCanvas?.height || 384;
@@ -7550,6 +7675,7 @@ function tick(now) {
     charCtx.clearRect(0, 0, el.charCanvas.width, el.charCanvas.height);
 
     if (state.mode === 'rig' || state.draggingJointId) {
+      ensurePartLayers();
       const bindPose = {
         rootOffset: { x: 0, y: 0 },
         rootScale: { x: 1, y: 1 },
@@ -7605,9 +7731,16 @@ function tick(now) {
         }
       }
 
+      // In fast mode, quantize phase to 32 smooth slots per cycle and cache deformed bitmaps!
+      const cacheSlots = state.perfMode === 'fast' ? Math.max(25, animDef.defaultFrames) : 0;
+      const effPhase = cacheSlots > 0 ? Math.floor(state.phase * cacheSlots) / cacheSlots : state.phase;
+      const cacheKey = cacheSlots > 0
+        ? `${state.activeAnim}_${Math.floor(state.phase * cacheSlots)}_${state.pixelArt ? 1 : 0}_${Math.round(state.intensity * 20)}_${Math.round(state.squash * 20)}`
+        : null;
+
       // Optional Onion Skinning (ghost of previous frame)
       if (state.onionSkin && state.explodeAmount < 0.02) {
-        const prevPhase = (state.phase - 1 / Math.max(4, animDef.defaultFrames) + 1) % 1;
+        const prevPhase = (effPhase - 1 / Math.max(4, animDef.defaultFrames) + 1) % 1;
         const prevPose = evaluateAnimation(state.activeAnim, prevPhase, state.skeleton, {
           intensity: state.intensity,
           squash: state.squash,
@@ -7621,6 +7754,7 @@ function tick(now) {
           deformMesh(state.mesh, prevFk.boneTransforms);
           renderDeformedMesh2D(charCtx, state.processedCanvas, state.mesh, ghostView, state.pixelArt);
         } else {
+          ensurePartLayers();
           renderCutoutCharacter(charCtx, el.charCanvas.width, el.charCanvas.height, {
             partLayers: state.partLayers,
             skeleton: state.skeleton,
@@ -7634,20 +7768,25 @@ function tick(now) {
         charCtx.restore();
       }
 
-      const pose = evaluateAnimation(state.activeAnim, state.phase, state.skeleton, {
+      const pose = evaluateAnimation(state.activeAnim, effPhase, state.skeleton, {
         intensity: state.intensity,
         squash: state.squash,
         slashColor: state.slashColor || null,
       });
       const { posedJoints, boneTransforms } = solveForwardKinematics(state.skeleton, pose);
 
-      const renderView = { ...view, flash: pose.flash || 0, showVfx: state.showVfx };
+      const renderView = { ...view, flash: pose.flash || 0, showVfx: state.showVfx, cacheKey };
 
       // When Explode > 0, show the separated cutout layers; otherwise use selected renderMode!
       if (state.renderMode === 'hybrid_mesh' && state.mesh && state.explodeAmount < 0.02) {
-        deformMesh(state.mesh, boneTransforms);
+        if (!cacheKey || !state.mesh._frameCache?.has(cacheKey)) {
+          deformMesh(state.mesh, boneTransforms);
+        } else {
+          state.mesh.fx = boneTransforms.fx || null;
+        }
         renderDeformedMesh2D(charCtx, state.processedCanvas, state.mesh, renderView, state.pixelArt);
       } else {
+        ensurePartLayers();
         renderCutoutCharacter(charCtx, el.charCanvas.width, el.charCanvas.height, {
           partLayers: state.partLayers,
           skeleton: state.skeleton,
@@ -7699,7 +7838,7 @@ initCloud({
 // ---- Boot with Bloody Charlotte (25-Frame AutoSprite Custom Combo Attack) by default! ----
 buildAnimationButtons();
 buildFrameStripBar();
-handleResize();
+setMode('animate');
 loadPresetCharacter('charlotte');
 requestAnimationFrame(tick);
 

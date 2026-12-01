@@ -4,6 +4,7 @@
   "description": "Offline 2D Character Auto-Rigging & Sprite Sheet Animator",
   "scripts": {
     "build": "node build.js",
-    "dev": "node tools/server.js"
+    "dev": "node build.js && node tools/server.js",
+    "standalone": "node build.js --standalone"
   }
 }

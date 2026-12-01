@@ -1,10 +1,10 @@
 /**
- * Auto Skeleton v4 — Multi-Direction Aetheria & AutoSprite Studio Controller
- * - 4 View Directions: Tampak Depan ('front'), Samping Kanan ('side_right'), Samping Kiri ('side_left'), Tampak Belakang ('back')
- * - 2 Rigging Modes:
- *   1. 'hybrid_mesh': Part-Guided Smooth Pivot Mesh (100% rigid face, zero cut seams on Front/Back/Aetheria sprites)
- *   2. 'cutout_layers': 10-Layer Cutout Renderer (wide 45 deg scissoring legs on Side/3-4 pixel-art sprites)
- * - Built-in Aetheria Online Hero Presets (Sven, Kali Samurai, Ymir Queen, Knight 3/4 Contoh)
+ * Auto Skeleton Studio v5 — Clean 2-Panel Controller
+ * - Accurate Retina DPR pointer-to-canvas coordinate mapping
+ * - Static Bind-Pose freeze in Setup/Pivot mode (pins never run away)
+ * - 6-Pin Simple Pivot Mode (default) with automatic intermediate joint interpolation + 16-Pin Advanced toggle
+ * - Zero FK/animation computation on pointermove (cached lastPosedJoints)
+ * - Offline IndexedDB Asset Gallery with bulk upload & auto-saved rigs
  */
 
 import {
@@ -14,13 +14,7 @@ import {
   normalizeCharacterCanvas,
   createDemoCharacterCanvas,
 } from './utils/imageProcessing.js';
-import { DEFAULT_KNIGHT_WEBP } from './utils/defaultKnightData.js';
-import {
-  AETHERIA_SVEN_DATA,
-  AETHERIA_KALI_DATA,
-  AETHERIA_YMIR_DATA,
-  AETHERIA_CHARLOTTE_DATA,
-} from './utils/aetheriaPresets.js';
+import { PRESET_URLS } from './utils/presetUrls.js';
 import {
   RIG_TEMPLATES,
   autoDetectSkeleton,
@@ -39,7 +33,11 @@ import {
   deformMesh,
   renderDeformedMesh2D,
 } from './engine/meshSkinning.js';
-import { drawOverlay } from './engine/renderer.js';
+import {
+  drawOverlay,
+  SIMPLE_JOINT_IDS,
+  getShortJointLabel,
+} from './engine/renderer.js';
 import {
   ANIMATION_LIST,
   evaluateAnimation,
@@ -52,16 +50,38 @@ import {
   exportAnimationWebM,
   exportAnimationGIF,
 } from './engine/exporter.js';
-import { PlaytestArena } from './ui/playtest.js';
-import { initCloud } from './ui/cloud.js';
-import { initVideoToSheet } from './ui/videoToSheet.js';
+import {
+  listSavedAssets,
+  saveAssetRecord,
+  deleteAssetRecord,
+  createThumbnailDataUrl,
+} from './ui/assetGallery.js';
+
+// Lazy-loaded Video-to-SpriteSheet module
+let videoToSheet = null;
+let videoToSheetLoading = false;
+async function ensureVideoToSheet() {
+  if (videoToSheet || videoToSheetLoading) return;
+  videoToSheetLoading = true;
+  const mod = await import('./ui/videoToSheet.js');
+  videoToSheet = mod.initVideoToSheet({ getCharName: () => el.inpCharName.value.trim() });
+  videoToSheet.setActive(state.mode === 'videosheet');
+}
+
+const prefersReducedMotion =
+  typeof window !== 'undefined' &&
+  window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const state = {
-  mode: 'animate', // 'animate' | 'rig' | 'multigrid' | 'playtest'
+  mode: 'setup', // 'setup' | 'animate' | 'videosheet'
+  animateView: 'single', // 'single' | 'grid'
+  perfMode: 'fast', // 'fast' | 'hd'
   rigTool: 'pivot', // 'pivot' | 'brush'
   viewDirection: 'front', // 'front' | 'side_right' | 'side_left' | 'back'
   renderMode: 'hybrid_mesh', // 'hybrid_mesh' | 'cutout_layers'
-  templateId: 'front_aetheria',
+  templateId: 'auto_smart',
+  advancedPivots: true,
+  lastGridTick: 0,
 
   rawCanvas: null,
   processedCanvas: null,
@@ -71,6 +91,9 @@ const state = {
   mesh: null,
   lockCutMask: false,
   undoStack: [],
+
+  savedAssets: [],
+  activeAssetId: null,
 
   explodeAmount: 0,
   explodeTarget: null,
@@ -83,26 +106,26 @@ const state = {
   bgTolerance: 30,
   pixelArt: false,
   mirrorRig: false,
-  showSkeleton: true,
+  showSkeleton: false,
   showHitboxes: false,
   showVfx: true,
   onionSkin: false,
   slashColor: '',
   flipX: false,
-  showRefBox: true,
 
   activeAnim: 'combo',
-  playing: true,
+  playing: !prefersReducedMotion,
   phase: 0,
   speed: 1.0,
   intensity: 1.0,
   squash: 1.0,
   zoom: 1.15,
 
-  selectedJointId: 'hip',
+  selectedJointId: 'chest',
   hoveredJointId: null,
   draggingJointId: null,
   paintingPart: false,
+  lastPosedJoints: null,
 
   multiGridCards: [],
   lastExport: null,
@@ -111,27 +134,31 @@ const state = {
 const el = {
   charCanvas: document.getElementById('glCanvas'),
   overlayCanvas: document.getElementById('overlayCanvas'),
-  playBgCanvas: document.getElementById('playBgCanvas'),
   multiGridView: document.getElementById('multiGridView'),
   videoSheetView: document.getElementById('videoSheetView'),
   viewportStage: document.getElementById('viewportStage'),
   viewportHint: document.getElementById('viewportHint'),
   backdropSwitcher: document.getElementById('backdropSwitcher'),
-  playtestControls: document.getElementById('playtestControls'),
   timelineBar: document.getElementById('timelineBar'),
-  refCompareCard: document.getElementById('refCompareCard'),
-  btnToggleRef: document.getElementById('btnToggleRef'),
+  frameStripBar: document.getElementById('frameStripBar'),
 
   tabBtns: document.querySelectorAll('.tab-btn'),
+  studioGrid: document.getElementById('studioGrid'),
+  panelLeft: document.getElementById('panelLeft'),
+  btnViewSingle: document.getElementById('btnViewSingle'),
+  btnViewGrid: document.getElementById('btnViewGrid'),
+
+  selPerfMode: document.getElementById('selPerfMode'),
   fileInput: document.getElementById('fileInput'),
   dropzone: document.getElementById('dropzone'),
   selPresetChar: document.getElementById('selPresetChar'),
+  assetGalleryList: document.getElementById('assetGalleryList'),
 
-  // 4-Direction & Structure Controls
   dirBtns: document.querySelectorAll('.dir-btn'),
   selRenderMode: document.getElementById('selRenderMode'),
   selTemplate: document.getElementById('selTemplate'),
   btnSmartAutoPivot: document.getElementById('btnSmartAutoPivot'),
+  chkAdvancedPivots: document.getElementById('chkAdvancedPivots'),
   lblSelectedPivot: document.getElementById('lblSelectedPivot'),
   btnNudgeLeft: document.getElementById('btnNudgeLeft'),
   btnNudgeRight: document.getElementById('btnNudgeRight'),
@@ -145,7 +172,6 @@ const el = {
   btnSaveRig: document.getElementById('btnSaveRig'),
   rigFileInput: document.getElementById('rigFileInput'),
 
-  // Explode & Cutout controls
   btnToggleExplode: document.getElementById('btnToggleExplode'),
   rngExplode: document.getElementById('rngExplode'),
   valExplode: document.getElementById('valExplode'),
@@ -171,7 +197,6 @@ const el = {
   inpCustomPrompt: document.getElementById('inpCustomPrompt'),
   btnApplyPrompt: document.getElementById('btnApplyPrompt'),
   selSlashColor: document.getElementById('selSlashColor'),
-  frameStripBar: document.getElementById('frameStripBar'),
 
   animGrid: document.getElementById('animGrid'),
   btnPlayPause: document.getElementById('btnPlayPause'),
@@ -187,10 +212,10 @@ const el = {
   rngZoom: document.getElementById('rngZoom'),
   valZoom: document.getElementById('valZoom'),
 
-  // Export modal
   btnOpenExport: document.getElementById('btnOpenExport'),
   btnCloseExport: document.getElementById('btnCloseExport'),
   exportModal: document.getElementById('exportModal'),
+  cloudModal: document.getElementById('cloudModal'),
   inpCharName: document.getElementById('inpCharName'),
   selDirectionMode: document.getElementById('selDirectionMode'),
   selExportScope: document.getElementById('selExportScope'),
@@ -209,7 +234,6 @@ const el = {
 
 const charCtx = el.charCanvas.getContext('2d');
 const overlayCtx = el.overlayCanvas.getContext('2d');
-const playtest = new PlaytestArena(el.playBgCanvas);
 
 function getViewTransform() {
   const w = el.charCanvas.width;
@@ -226,11 +250,13 @@ function getViewTransform() {
   };
 }
 
+// Accurate Retina DPR mapping: always uses actual canvas backing size / CSS rect size
 function screenToCharacter(clientX, clientY) {
   const rect = el.overlayCanvas.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
-  const sx = (clientX - rect.left) * dpr;
-  const sy = (clientY - rect.top) * dpr;
+  const scaleX = el.overlayCanvas.width / Math.max(1, rect.width);
+  const scaleY = el.overlayCanvas.height / Math.max(1, rect.height);
+  const sx = (clientX - rect.left) * scaleX;
+  const sy = (clientY - rect.top) * scaleY;
   const view = getViewTransform();
   const cw = state.processedCanvas?.width || 384;
   let mx = (sx - view.offsetX) / view.scale;
@@ -254,9 +280,22 @@ function popUndo() {
   state.skeleton.joints = prev.joints;
   state.partMap = prev.partMap;
   rebuildMeshAndLayersFromCurrentRig();
+  persistActiveAssetRig();
 }
 
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (el.exportModal && !el.exportModal.classList.contains('hidden')) {
+      el.exportModal.classList.add('hidden');
+      return;
+    }
+    if (el.cloudModal && !el.cloudModal.classList.contains('hidden')) {
+      el.cloudModal.classList.add('hidden');
+      return;
+    }
+  }
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault();
     popUndo();
@@ -274,12 +313,92 @@ function updatePivotInspectorUI() {
   if (!state.skeleton || !el.lblSelectedPivot) return;
   const jt = state.skeleton.joints.find((j) => j.id === state.selectedJointId) || state.skeleton.joints[0];
   if (!jt) return;
-  el.lblSelectedPivot.textContent = jt.label;
+  el.lblSelectedPivot.textContent = getShortJointLabel(jt);
   const deg = Math.round(((jt.customAngle || 0) * 180) / Math.PI);
   if (el.rngCustomAngle) el.rngCustomAngle.value = String(deg);
   if (el.valCustomAngle) el.valCustomAngle.textContent = `${deg}°`;
 }
 
+// ---- 6-Pin Simple Pivot Interpolation ----
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function interpolateIntermediateJoints(movedJoint, dx, dy, cw, ch) {
+  if (!state.skeleton || state.advancedPivots) return;
+  const byId = Object.fromEntries(state.skeleton.joints.map((j) => [j.id, j]));
+  const shift = (id, fx, fy) => {
+    const j = byId[id];
+    if (!j) return;
+    j.x = clamp(j.x + dx * fx, 0, cw);
+    j.y = clamp(j.y + dy * fy, 0, ch);
+  };
+  const midpoint = (targetId, aId, bId, bendX = 0, bendY = 0) => {
+    const t = byId[targetId];
+    const a = byId[aId];
+    const b = byId[bId];
+    if (!t || !a || !b) return;
+    t.x = clamp((a.x + b.x) * 0.5 + bendX, 0, cw);
+    t.y = clamp((a.y + b.y) * 0.5 + bendY, 0, ch);
+  };
+
+  switch (movedJoint.id) {
+    case 'head':
+      shift('neck', 0.45, 0.45);
+      break;
+    case 'chest':
+      shift('hip', 0.65, 0.65);
+      shift('neck', 0.45, 0.45);
+      shift('shoulder_l', 0.6, 0.6);
+      shift('shoulder_r', 0.6, 0.6);
+      break;
+    case 'hand_r':
+      midpoint('elbow_r', 'shoulder_r', 'hand_r');
+      shift('weapon_r', 1, 1);
+      break;
+    case 'hand_l':
+      midpoint('elbow_l', 'shoulder_l', 'hand_l');
+      shift('weapon_l', 1, 1);
+      break;
+    case 'foot_l':
+      midpoint('knee_l', byId.hip_l ? 'hip_l' : 'hip', 'foot_l');
+      break;
+    case 'foot_r':
+      midpoint('knee_r', byId.hip_r ? 'hip_r' : 'hip', 'foot_r');
+      break;
+    default:
+      break;
+  }
+}
+
+function applyJointMove(jt, newX, newY) {
+  const cw = state.processedCanvas?.width || 384;
+  const ch = state.processedCanvas?.height || 384;
+  const clampedX = clamp(newX, 0, cw);
+  const clampedY = clamp(newY, 0, ch);
+  const dx = clampedX - jt.x;
+  const dy = clampedY - jt.y;
+  jt.x = clampedX;
+  jt.y = clampedY;
+
+  interpolateIntermediateJoints(jt, dx, dy, cw, ch);
+
+  if (state.mirrorRig && jt.mirror) {
+    const partner = state.skeleton.joints.find((j) => j.id === jt.mirror);
+    if (partner) {
+      const cx = state.skeleton.centerX;
+      const px = clamp(cx + (cx - jt.x), 0, cw);
+      const py = jt.y;
+      const pdx = px - partner.x;
+      const pdy = py - partner.y;
+      partner.x = px;
+      partner.y = py;
+      interpolateIntermediateJoints(partner, pdx, pdy, cw, ch);
+    }
+  }
+}
+
+// ---- Character Loading Pipeline ----
 function loadRawCanvas(rawCanvas, {
   suggestedName = 'aetheria_hero',
   preserveExactFrame = false,
@@ -287,6 +406,8 @@ function loadRawCanvas(rawCanvas, {
   viewDirection = 'front',
   renderMode = 'hybrid_mesh',
   pixelArt = false,
+  savedSkeleton = null,
+  assetId = null,
 } = {}) {
   state.rawCanvas = rawCanvas;
   state.undoStack = [];
@@ -294,6 +415,7 @@ function loadRawCanvas(rawCanvas, {
   state.viewDirection = viewDirection;
   state.renderMode = renderMode;
   state.pixelArt = pixelArt;
+  state.activeAssetId = assetId;
 
   if (el.selTemplate) el.selTemplate.value = templateId;
   if (el.selRenderMode) el.selRenderMode.value = renderMode;
@@ -307,7 +429,13 @@ function loadRawCanvas(rawCanvas, {
   el.chkRemoveBg.checked = state.removeBg;
   el.bgToleranceGroup.style.opacity = state.removeBg ? '1' : '0.45';
 
-  rebuildCharacterPipeline(true, preserveExactFrame);
+  if (savedSkeleton && Array.isArray(savedSkeleton.joints)) {
+    state.skeleton = JSON.parse(JSON.stringify(savedSkeleton));
+    rebuildCharacterPipeline(false, preserveExactFrame);
+  } else {
+    rebuildCharacterPipeline(true, preserveExactFrame);
+  }
+  renderAssetGalleryUI();
 }
 
 function rebuildCharacterPipeline(redetectRig = true, preserveExactFrame = false) {
@@ -334,16 +462,29 @@ function rebuildCharacterPipeline(redetectRig = true, preserveExactFrame = false
   rebuildMeshAndLayersFromCurrentRig();
 }
 
+function ensurePartLayers() {
+  if (!state.partLayers && state.processedCanvas && state.partMap && state.skeleton) {
+    state.partLayers = buildPartLayers(state.processedCanvas, state.partMap, state.skeleton);
+    buildPartListUI();
+  }
+  return state.partLayers;
+}
+
 function rebuildMeshAndLayersFromCurrentRig() {
   if (!state.processedCanvas || !state.skeleton || !state.partMap) return;
 
-  state.partLayers = buildPartLayers(state.processedCanvas, state.partMap, state.skeleton);
-  state.mesh = buildCharacterMesh(state.processedCanvas, 34);
+  if (state.renderMode === 'cutout_layers' || state.explodeAmount > 0.01 || state.rigTool === 'brush') {
+    state.partLayers = buildPartLayers(state.processedCanvas, state.partMap, state.skeleton);
+    buildPartListUI();
+  } else {
+    state.partLayers = null;
+  }
+
+  const meshCols = state.perfMode === 'fast' ? 30 : 38;
+  state.mesh = buildCharacterMesh(state.processedCanvas, meshCols);
   computeSkinWeights(state.mesh, state.processedCanvas, state.skeleton, 3.2, state.partMap);
 
   updatePivotInspectorUI();
-  buildPartListUI();
-  syncPlaytestCharacter();
 }
 
 function applyPivotChangeAndRebuild() {
@@ -352,94 +493,93 @@ function applyPivotChangeAndRebuild() {
     state.partMap = autoSegmentParts(state.processedCanvas, state.skeleton);
   }
   rebuildMeshAndLayersFromCurrentRig();
+  persistActiveAssetRig();
 }
 
-function syncPlaytestCharacter() {
-  if (!state.processedCanvas || !state.skeleton) return;
-  playtest.setCharacter(state.processedCanvas, state.partLayers, state.mesh, state.skeleton, {
+// ---- Offline IndexedDB Asset Gallery ----
+async function refreshAssetGallery() {
+  state.savedAssets = await listSavedAssets();
+  renderAssetGalleryUI();
+}
+
+async function persistActiveAssetRig() {
+  if (!state.activeAssetId || !state.skeleton) return;
+  const rec = state.savedAssets.find((a) => a.id === state.activeAssetId);
+  if (!rec) return;
+  const updated = {
+    ...rec,
+    viewDirection: state.viewDirection,
     renderMode: state.renderMode,
+    templateId: state.templateId,
     pixelArt: state.pixelArt,
-    intensity: state.intensity,
-    squash: state.squash,
-  });
+    skeleton: JSON.parse(JSON.stringify(state.skeleton)),
+    updatedAt: Date.now(),
+  };
+  await saveAssetRecord(updated);
+  const idx = state.savedAssets.findIndex((a) => a.id === rec.id);
+  if (idx >= 0) state.savedAssets[idx] = updated;
 }
 
-// ---- Built-in Aetheria Online & Contoh Presets ----
-function loadPresetCharacter(presetKey) {
-  if (presetKey === 'charlotte') {
-    const img = new Image();
-    img.onload = () => {
-      loadRawCanvas(imageToCanvas(img, 420), {
-        suggestedName: 'bloody_charlotte',
-        preserveExactFrame: false,
-        templateId: 'auto_smart',
-        viewDirection: 'front',
-        renderMode: 'hybrid_mesh',
-        pixelArt: false,
-      });
-    };
-    img.src = AETHERIA_CHARLOTTE_DATA;
-  } else if (presetKey === 'sven') {
-    const img = new Image();
-    img.onload = () => {
-      loadRawCanvas(imageToCanvas(img, 420), {
-        suggestedName: 'aetheria_sven',
-        preserveExactFrame: false,
-        templateId: 'front_aetheria',
-        viewDirection: 'front',
-        renderMode: 'hybrid_mesh',
-        pixelArt: false,
-      });
-    };
-    img.src = AETHERIA_SVEN_DATA;
-  } else if (presetKey === 'kali') {
-    const img = new Image();
-    img.onload = () => {
-      loadRawCanvas(imageToCanvas(img, 420), {
-        suggestedName: 'aetheria_kali',
-        preserveExactFrame: false,
-        templateId: 'front_aetheria',
-        viewDirection: 'front',
-        renderMode: 'hybrid_mesh',
-        pixelArt: false,
-      });
-    };
-    img.src = AETHERIA_KALI_DATA;
-  } else if (presetKey === 'ymir') {
-    const img = new Image();
-    img.onload = () => {
-      loadRawCanvas(imageToCanvas(img, 420), {
-        suggestedName: 'aetheria_ymir',
-        preserveExactFrame: false,
-        templateId: 'creature_simple',
-        viewDirection: 'front',
-        renderMode: 'hybrid_mesh',
-        pixelArt: false,
-      });
-    };
-    img.src = AETHERIA_YMIR_DATA;
-  } else if (presetKey === 'knight') {
-    const img = new Image();
-    img.onload = () => {
-      loadRawCanvas(imageToCanvas(img, 512), {
-        suggestedName: 'ch1_knight',
-        preserveExactFrame: true,
-        templateId: 'knight_34',
-        viewDirection: 'side_right',
-        renderMode: 'cutout_layers',
-        pixelArt: true,
-      });
-    };
-    img.src = DEFAULT_KNIGHT_WEBP;
-  } else {
-    loadRawCanvas(createDemoCharacterCanvas(), {
-      suggestedName: 'aetheria_demo',
-      preserveExactFrame: false,
-      templateId: 'humanoid_front',
-      viewDirection: 'front',
-      renderMode: 'hybrid_mesh',
-      pixelArt: false,
+function renderAssetGalleryUI() {
+  if (!el.assetGalleryList) return;
+  el.assetGalleryList.innerHTML = '';
+  for (const rec of state.savedAssets) {
+    const card = document.createElement('div');
+    card.className = 'asset-item' + (state.activeAssetId === rec.id ? ' active' : '');
+    card.title = rec.name;
+    card.innerHTML = `
+      <img src="${rec.thumbUrl || rec.dataUrl}" alt="${rec.name}" loading="lazy" />
+      <span class="asset-item-name">${rec.name}</span>
+      <button class="asset-item-del" type="button" title="Hapus aset" aria-label="Hapus ${rec.name}">✕</button>
+    `;
+    card.addEventListener('click', (e) => {
+      if (e.target.classList.contains('asset-item-del')) return;
+      const img = new Image();
+      img.onload = () => {
+        loadRawCanvas(imageToCanvas(img, 540), {
+          suggestedName: rec.name,
+          preserveExactFrame: false,
+          templateId: rec.templateId || 'auto_smart',
+          viewDirection: rec.viewDirection || 'front',
+          renderMode: rec.renderMode || 'hybrid_mesh',
+          pixelArt: !!rec.pixelArt,
+          savedSkeleton: rec.skeleton || null,
+          assetId: rec.id,
+        });
+      };
+      img.src = rec.dataUrl;
     });
+    card.querySelector('.asset-item-del').addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await deleteAssetRecord(rec.id);
+      if (state.activeAssetId === rec.id) state.activeAssetId = null;
+      await refreshAssetGallery();
+    });
+    el.assetGalleryList.appendChild(card);
+  }
+}
+
+// ---- Built-in Presets ----
+function loadPresetCharacter(presetKey) {
+  const dim = 420;
+  const loadFromUrl = (url, opts) => {
+    const img = new Image();
+    img.onload = () => loadRawCanvas(imageToCanvas(img, opts.dim || dim), { ...opts, assetId: null });
+    img.src = url;
+  };
+
+  if (presetKey === 'charlotte') {
+    loadFromUrl(PRESET_URLS.charlotte, { suggestedName: 'bloody_charlotte', templateId: 'auto_smart', viewDirection: 'front', renderMode: 'hybrid_mesh', pixelArt: false });
+  } else if (presetKey === 'sven') {
+    loadFromUrl(PRESET_URLS.sven, { suggestedName: 'aetheria_sven', templateId: 'front_aetheria', viewDirection: 'front', renderMode: 'hybrid_mesh', pixelArt: false });
+  } else if (presetKey === 'kali') {
+    loadFromUrl(PRESET_URLS.kali, { suggestedName: 'aetheria_kali', templateId: 'front_aetheria', viewDirection: 'front', renderMode: 'hybrid_mesh', pixelArt: false });
+  } else if (presetKey === 'ymir') {
+    loadFromUrl(PRESET_URLS.ymir, { suggestedName: 'aetheria_ymir', templateId: 'creature_simple', viewDirection: 'front', renderMode: 'hybrid_mesh', pixelArt: false });
+  } else if (presetKey === 'knight') {
+    loadFromUrl(PRESET_URLS.knight, { dim: 512, suggestedName: 'ch1_knight', preserveExactFrame: true, templateId: 'knight_34', viewDirection: 'side_right', renderMode: 'cutout_layers', pixelArt: true });
+  } else {
+    loadRawCanvas(createDemoCharacterCanvas(), { suggestedName: 'aetheria_demo', templateId: 'humanoid_front', viewDirection: 'front', renderMode: 'hybrid_mesh', pixelArt: false, assetId: null });
   }
 }
 
@@ -447,7 +587,7 @@ el.selPresetChar?.addEventListener('change', () => {
   loadPresetCharacter(el.selPresetChar.value);
 });
 
-// ---- 4-Direction Buttons & Render Mode Selector ----
+// ---- 4-Direction Buttons & Render Mode ----
 el.dirBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
     const newDir = btn.dataset.dir;
@@ -456,7 +596,6 @@ el.dirBtns.forEach((btn) => {
 
     if (state.skeleton) {
       state.skeleton.viewDirection = newDir;
-      // Match appropriate default template and renderMode when switching direction
       const tplView = RIG_TEMPLATES[state.templateId]?.defaultView;
       if (tplView && tplView !== newDir) {
         state.templateId = 'auto_smart';
@@ -469,13 +608,20 @@ el.dirBtns.forEach((btn) => {
       state.skeleton.viewDirection = newDir;
       state.partMap = autoSegmentParts(state.processedCanvas, state.skeleton);
       rebuildMeshAndLayersFromCurrentRig();
+      persistActiveAssetRig();
     }
   });
 });
 
 el.selRenderMode?.addEventListener('change', () => {
   state.renderMode = el.selRenderMode.value;
-  syncPlaytestCharacter();
+  if (state.renderMode === 'cutout_layers') ensurePartLayers();
+  persistActiveAssetRig();
+});
+
+el.chkAdvancedPivots?.addEventListener('change', () => {
+  state.advancedPivots = el.chkAdvancedPivots.checked;
+  updateHintText();
 });
 
 // ---- Part List & Explode Controls ----
@@ -492,7 +638,7 @@ function buildPartListUI() {
       <span class="part-dot" style="background:${def.color}"></span>
       <span class="part-name">${def.label}</span>
       <span class="part-pivot-tag">${def.pivotJoint}</span>
-      <button class="part-eye" title="Tampilkan/Sembunyikan Bagian">${layer?.hidden ? '🚫' : '👁️'}</button>
+      <button class="part-eye" type="button" title="Tampilkan/Sembunyikan Bagian">${layer?.hidden ? 'Off' : 'On'}</button>
     `;
     row.addEventListener('click', (e) => {
       if (e.target.classList.contains('part-eye')) return;
@@ -514,20 +660,19 @@ function buildPartListUI() {
 
 function setExplodeAmount(val) {
   state.explodeAmount = Math.max(0, Math.min(1, val));
+  if (state.explodeAmount > 0.01) ensurePartLayers();
   el.rngExplode.value = String(Math.round(state.explodeAmount * 100));
   el.valExplode.textContent = `${Math.round(state.explodeAmount * 100)}%`;
   el.btnToggleExplode.textContent =
-    state.explodeAmount > 0.15
-      ? '🧲 Satukan kembali'
-      : '✂️ Pisahkan bagian';
+    state.explodeAmount > 0.15 ? 'Satukan kembali' : 'Pisahkan 10 bagian';
 }
 
-el.rngExplode.addEventListener('input', () => {
+el.rngExplode?.addEventListener('input', () => {
   state.explodeTarget = null;
   setExplodeAmount(Number(el.rngExplode.value) / 100);
 });
 
-el.btnToggleExplode.addEventListener('click', () => {
+el.btnToggleExplode?.addEventListener('click', () => {
   state.explodeTarget = state.explodeAmount > 0.15 ? 0 : 0.78;
 });
 
@@ -538,13 +683,11 @@ function setRigTool(tool) {
   el.brushControls?.classList.toggle('hidden', tool !== 'brush');
   state.showPartMask = tool === 'brush';
   if (el.chkShowPartMask) el.chkShowPartMask.checked = state.showPartMask;
+  if (tool === 'brush') ensurePartLayers();
 }
 
 el.btnToolPivot?.addEventListener('click', () => setRigTool('pivot'));
-el.btnToolBrush?.addEventListener('click', () => {
-  setMode('rig');
-  setRigTool('brush');
-});
+el.btnToolBrush?.addEventListener('click', () => setRigTool('brush'));
 
 el.rngBrushSize?.addEventListener('input', () => {
   state.brushRadius = Number(el.rngBrushSize.value);
@@ -561,10 +704,7 @@ function nudgeSelectedPivot(dx, dy) {
   const jt = state.skeleton.joints.find((j) => j.id === state.selectedJointId);
   if (!jt) return;
   pushUndo();
-  const cw = state.processedCanvas?.width || 384;
-  const ch = state.processedCanvas?.height || 384;
-  jt.x = Math.max(0, Math.min(cw, jt.x + dx));
-  jt.y = Math.max(0, Math.min(ch, jt.y + dy));
+  applyJointMove(jt, jt.x + dx, jt.y + dy);
   applyPivotChangeAndRebuild();
 }
 
@@ -586,54 +726,92 @@ el.chkLockCutMask?.addEventListener('change', () => {
   state.lockCutMask = el.chkLockCutMask.checked;
 });
 
-// ---- File Upload Handling ----
-function handleImageFile(file) {
-  if (!file || !file.type.startsWith('image/')) return;
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = imageToCanvas(img, 540);
-      const baseName = file.name.replace(/\.[^/.]+$/, '');
-      loadRawCanvas(canvas, {
-        suggestedName: baseName,
-        preserveExactFrame: false,
-        templateId: 'auto_smart',
-        viewDirection: state.viewDirection,
-        renderMode: 'hybrid_mesh',
-        pixelArt: false,
-      });
-      state.showSkeleton = true;
-      el.chkShowSkeleton.checked = true;
-    };
-    img.src = e.target.result;
-  };
-  reader.readAsDataURL(file);
+// ---- Bulk File Upload + IndexedDB Save ----
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
 }
 
-el.fileInput.addEventListener('change', (e) => {
-  if (e.target.files?.[0]) {
-    handleImageFile(e.target.files[0]);
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+async function handleImageFiles(fileList) {
+  const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+  if (!files.length) return;
+
+  let lastLoaded = null;
+  for (const file of files) {
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const img = await loadImage(dataUrl);
+      const thumbUrl = createThumbnailDataUrl(img, 128);
+      const baseName = file.name.replace(/\.[^/.]+$/, '');
+      const id = `asset_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const record = {
+        id,
+        name: baseName,
+        dataUrl,
+        thumbUrl,
+        viewDirection: state.viewDirection,
+        templateId: 'auto_smart',
+        renderMode: 'hybrid_mesh',
+        pixelArt: false,
+        skeleton: null,
+        updatedAt: Date.now(),
+      };
+      await saveAssetRecord(record);
+      lastLoaded = { img, record };
+    } catch (_) {}
+  }
+
+  await refreshAssetGallery();
+  if (lastLoaded) {
+    loadRawCanvas(imageToCanvas(lastLoaded.img, 540), {
+      suggestedName: lastLoaded.record.name,
+      preserveExactFrame: false,
+      templateId: 'auto_smart',
+      viewDirection: state.viewDirection,
+      renderMode: 'hybrid_mesh',
+      pixelArt: false,
+      assetId: lastLoaded.record.id,
+    });
+    persistActiveAssetRig();
+  }
+}
+
+el.fileInput?.addEventListener('change', (e) => {
+  if (e.target.files?.length) {
+    handleImageFiles(e.target.files);
     e.target.value = '';
   }
 });
 
-el.dropzone.addEventListener('click', () => el.fileInput.click());
-el.dropzone.addEventListener('dragover', (e) => {
+el.dropzone?.addEventListener('click', () => el.fileInput.click());
+el.dropzone?.addEventListener('dragover', (e) => {
   e.preventDefault();
   el.dropzone.classList.add('dragover');
 });
-el.dropzone.addEventListener('dragleave', () => el.dropzone.classList.remove('dragover'));
-el.dropzone.addEventListener('drop', (e) => {
+el.dropzone?.addEventListener('dragleave', () => el.dropzone.classList.remove('dragover'));
+el.dropzone?.addEventListener('drop', (e) => {
   e.preventDefault();
   el.dropzone.classList.remove('dragover');
-  if (e.dataTransfer.files?.[0]) handleImageFile(e.dataTransfer.files[0]);
+  if (e.dataTransfer.files?.length) handleImageFiles(e.dataTransfer.files);
 });
 
 el.viewportStage.addEventListener('dragover', (e) => e.preventDefault());
 el.viewportStage.addEventListener('drop', (e) => {
   e.preventDefault();
-  if (e.dataTransfer.files?.[0]) handleImageFile(e.dataTransfer.files[0]);
+  if (e.dataTransfer.files?.length) handleImageFiles(e.dataTransfer.files);
 });
 
 el.btnSmartAutoPivot?.addEventListener('click', () => {
@@ -643,12 +821,7 @@ el.btnSmartAutoPivot?.addEventListener('click', () => {
   state.skeleton = autoDetectSkeleton(state.processedCanvas, state.templateId, state.viewDirection);
   state.partMap = autoSegmentParts(state.processedCanvas, state.skeleton);
   rebuildMeshAndLayersFromCurrentRig();
-});
-
-el.btnToggleRef?.addEventListener('click', () => {
-  state.showRefBox = !state.showRefBox;
-  el.refCompareCard?.classList.toggle('collapsed', !state.showRefBox);
-  el.btnToggleRef.textContent = state.showRefBox ? '−' : '+';
+  persistActiveAssetRig();
 });
 
 el.backdropSwitcher.querySelectorAll('.bg-swatch').forEach((btn) => {
@@ -660,13 +833,13 @@ el.backdropSwitcher.querySelectorAll('.bg-swatch').forEach((btn) => {
   });
 });
 
-// ---- AutoSprite Multi-Animation Grid Builder ----
+// ---- Multi-Animation Grid Builder ----
 function buildMultiGridCards() {
   if (!el.multiGridView) return;
   el.multiGridView.innerHTML = '';
   state.multiGridCards = [];
 
-  const showcaseAnims = ['run', 'idle', 'walk', 'attack', 'jump', 'cast', 'dash', 'block', 'gather', 'hurt', 'death', 'victory'];
+  const showcaseAnims = ['combo', 'idle', 'walk', 'run', 'attack', 'jump', 'cast', 'dash', 'block', 'gather', 'hurt', 'victory'];
   for (const animId of showcaseAnims) {
     const def = ANIMATION_LIST.find((a) => a.id === animId);
     if (!def) continue;
@@ -675,24 +848,29 @@ function buildMultiGridCards() {
     card.className = 'multi-card' + (state.activeAnim === animId ? ' active' : '');
     card.innerHTML = `
       <div class="multi-card-header">
-        <span>${def.icon} ${def.name}</span>
+        <span>${def.name}</span>
         <span class="badge">${def.defaultFrames}f</span>
       </div>
       <canvas width="160" height="160"></canvas>
       <div class="btn-row" style="width:100%">
-        <button class="btn btn-secondary btn-sm btn-pick">Pilih</button>
-        <button class="btn btn-primary btn-sm btn-dl-strip">⬇️ PNG</button>
+        <button class="btn btn-secondary btn-sm btn-pick" type="button">Pilih</button>
+        <button class="btn btn-primary btn-sm btn-dl-strip" type="button">PNG</button>
       </div>
     `;
 
     const canvas = card.querySelector('canvas');
     const ctx = canvas.getContext('2d');
 
-    card.querySelector('.btn-pick').addEventListener('click', (e) => {
-      e.stopPropagation();
+    const pickAnim = () => {
       state.activeAnim = animId;
       buildAnimationButtons();
-      setMode('animate');
+      buildFrameStripBar();
+      setAnimateView('single');
+    };
+
+    card.querySelector('.btn-pick').addEventListener('click', (e) => {
+      e.stopPropagation();
+      pickAnim();
     });
 
     card.querySelector('.btn-dl-strip').addEventListener('click', (e) => {
@@ -712,92 +890,117 @@ function buildMultiGridCards() {
         pixelArt: state.pixelArt,
         intensity: state.intensity,
         squash: state.squash,
+        showVfx: state.showVfx,
+        slashColor: state.slashColor || null,
         characterName: `${charName}_${animId}`,
         engineFormat: 'phaser',
       });
       downloadCanvasPNG(res.sheetCanvas, `${charName}_${animId}_strip.png`);
     });
 
-    card.addEventListener('click', () => {
-      state.activeAnim = animId;
-      buildAnimationButtons();
-      setMode('animate');
-    });
-
+    card.addEventListener('click', pickAnim);
     el.multiGridView.appendChild(card);
     state.multiGridCards.push({ animId, def, canvas, ctx });
   }
 }
 
-// ---- Mode Switching ----
-function setMode(newMode) {
-  state.mode = newMode;
-  el.tabBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === newMode));
-
-  const isPlaytest = newMode === 'playtest';
-  const isMultiGrid = newMode === 'multigrid';
-  const isVideoSheet = newMode === 'videosheet';
-  playtest.active = isPlaytest;
-  videoToSheet?.setActive(isVideoSheet);
-
-  el.charCanvas.classList.toggle('hidden', isPlaytest || isMultiGrid || isVideoSheet);
-  el.overlayCanvas.classList.toggle('hidden', isPlaytest || isMultiGrid || isVideoSheet);
-  el.playBgCanvas.classList.toggle('hidden', !isPlaytest);
-  el.multiGridView?.classList.toggle('hidden', !isMultiGrid);
-  el.videoSheetView?.classList.toggle('hidden', !isVideoSheet);
-  el.playtestControls.classList.toggle('hidden', !isPlaytest);
-  el.timelineBar.classList.toggle('hidden', isPlaytest || isMultiGrid || isVideoSheet);
-  el.frameStripBar?.classList.toggle('hidden', isPlaytest || isMultiGrid || isVideoSheet);
-
-  if (isVideoSheet) {
+// ---- 3-Tab Mode Switching & Single/Grid View Toggle ----
+function updateHintText() {
+  if (!el.viewportHint) return;
+  if (state.mode === 'videosheet') {
     el.viewportHint.textContent = 'Drop video MP4/WebM (Wan / LTX / Kling / ComfyUI) → PNG Sprite Sheet + JSON otomatis';
-  } else if (isMultiGrid) {
-    buildMultiGridCards();
-    el.viewportHint.textContent = 'Klik kartu untuk memilih • ⬇ PNG untuk unduh strip';
-  } else if (newMode === 'rig') {
-    el.viewportHint.textContent = 'Tarik pin bulat • atau pakai Kuas untuk edit potongan';
-    state.showSkeleton = true;
-    el.chkShowSkeleton.checked = true;
-  } else if (newMode === 'animate') {
-    el.viewportHint.textContent = 'Tarik pin bulat untuk atur pivot';
+  } else if (state.mode === 'setup') {
+    el.viewportHint.textContent = state.advancedPivots
+      ? 'Mode 16 Pin: tarik pin mana saja (karakter diam saat edit pivot)'
+      : 'Tarik 6 pin utama langsung di karakter — sendi tengah otomatis ikut';
+  } else if (state.animateView === 'grid') {
+    el.viewportHint.textContent = 'Klik kartu untuk preview besar • PNG untuk unduh langsung';
   } else {
-    el.viewportHint.textContent = 'WASD/Panah • Space lompat • J K L B aksi';
-    syncPlaytestCharacter();
+    el.viewportHint.textContent = 'Pilih gerakan atau ketik Custom Action Prompt di kiri';
+  }
+}
+
+function setAnimateView(viewMode) {
+  state.animateView = viewMode;
+  el.btnViewSingle?.classList.toggle('active', viewMode === 'single');
+  el.btnViewGrid?.classList.toggle('active', viewMode === 'grid');
+  if (state.mode === 'animate') {
+    const isGrid = viewMode === 'grid';
+    el.charCanvas.classList.toggle('hidden', isGrid);
+    el.overlayCanvas.classList.toggle('hidden', isGrid);
+    el.multiGridView?.classList.toggle('hidden', !isGrid);
+    el.timelineBar.classList.toggle('hidden', isGrid);
+    el.frameStripBar?.classList.toggle('hidden', isGrid);
+    if (isGrid) buildMultiGridCards();
+    updateHintText();
     handleResize();
   }
+}
+
+el.btnViewSingle?.addEventListener('click', () => setAnimateView('single'));
+el.btnViewGrid?.addEventListener('click', () => setAnimateView('grid'));
+
+function setMode(newMode) {
+  state.mode = newMode;
+  el.tabBtns.forEach((b) => {
+    const active = b.dataset.mode === newMode;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+
+  const isVideoSheet = newMode === 'videosheet';
+  const isAnimate = newMode === 'animate';
+  const isGrid = isAnimate && state.animateView === 'grid';
+
+  videoToSheet?.setActive(isVideoSheet);
+  if (isVideoSheet) ensureVideoToSheet();
+
+  el.studioGrid?.classList.toggle('full-stage', isVideoSheet);
+  el.panelLeft?.classList.toggle('hidden', isVideoSheet);
+
+  if (!isVideoSheet) {
+    document.querySelectorAll('[data-tabs]').forEach((card) => {
+      const allowed = card.dataset.tabs.split(',');
+      card.classList.toggle('hidden', !allowed.includes(newMode));
+    });
+  }
+
+  el.charCanvas.classList.toggle('hidden', isVideoSheet || isGrid);
+  el.overlayCanvas.classList.toggle('hidden', isVideoSheet || isGrid);
+  el.multiGridView?.classList.toggle('hidden', !isGrid);
+  el.videoSheetView?.classList.toggle('hidden', !isVideoSheet);
+  el.timelineBar.classList.toggle('hidden', !isAnimate || isGrid);
+  el.frameStripBar?.classList.toggle('hidden', !isAnimate || isGrid);
+
+  if (isGrid) buildMultiGridCards();
+  updateHintText();
+  handleResize();
 }
 
 el.tabBtns.forEach((btn) => {
   btn.addEventListener('click', () => setMode(btn.dataset.mode));
 });
 
-el.playtestControls.querySelectorAll('[data-play-action]').forEach((btn) => {
-  btn.addEventListener('click', () => playtest.triggerAction(btn.dataset.playAction));
-});
-
-// ---- Direct Pivot Dragging ----
+// ---- Direct Pivot Dragging (Zero FK on pointermove) ----
 function getActiveJointMapForHitTest() {
   if (!state.skeleton) return {};
-  if (state.mode === 'rig' || state.draggingJointId) {
+  if (state.mode === 'setup' || state.draggingJointId || !state.lastPosedJoints) {
     return Object.fromEntries(state.skeleton.joints.map((j) => [j.id, j]));
   }
-  const pose = evaluateAnimation(state.activeAnim, state.phase, state.skeleton, {
-    intensity: state.intensity,
-    squash: state.squash,
-  });
-  const { posedJoints } = solveForwardKinematics(state.skeleton, pose);
-  return posedJoints;
+  return state.lastPosedJoints;
 }
 
-function findNearestJoint(mx, my, maxDist = 26) {
+function findNearestJoint(mx, my, maxDist = 34) {
   if (!state.skeleton) return null;
   const activeMap = getActiveJointMapForHitTest();
   const bh = state.skeleton.bounds?.height || 200;
+  const filterSimple = state.mode === 'setup' && !state.advancedPivots;
 
   let best = null;
   let bestDist = maxDist;
 
   for (const jt of state.skeleton.joints) {
+    if (filterSimple && !SIMPLE_JOINT_IDS.has(jt.id)) continue;
     const pos = activeMap[jt.id] || jt;
     const d = Math.hypot(pos.x - mx, pos.y - my);
     if (d < bestDist) {
@@ -825,7 +1028,10 @@ function findNearestJoint(mx, my, maxDist = 26) {
 }
 
 function canInteractWithPivots() {
-  return (state.mode === 'animate' || state.mode === 'rig') && state.showSkeleton && state.skeleton;
+  if (!state.skeleton) return false;
+  if (state.mode === 'setup') return true;
+  if (state.mode === 'animate' && state.animateView === 'single' && state.showSkeleton) return true;
+  return false;
 }
 
 function paintPartAt(mx, my) {
@@ -863,7 +1069,7 @@ el.overlayCanvas.addEventListener('pointerdown', (e) => {
   const pt = screenToCharacter(e.clientX, e.clientY);
   const view = getViewTransform();
 
-  if (state.mode === 'rig' && state.rigTool === 'brush') {
+  if (state.mode === 'setup' && state.rigTool === 'brush') {
     pushUndo();
     state.paintingPart = true;
     el.overlayCanvas.setPointerCapture(e.pointerId);
@@ -874,7 +1080,7 @@ el.overlayCanvas.addEventListener('pointerdown', (e) => {
 
   if (!canInteractWithPivots()) return;
 
-  const jt = findNearestJoint(pt.x, pt.y, 28 / view.scale);
+  const jt = findNearestJoint(pt.x, pt.y, 34 / view.scale);
   if (jt) {
     pushUndo();
     state.draggingJointId = jt.id;
@@ -898,7 +1104,7 @@ el.overlayCanvas.addEventListener('pointermove', (e) => {
     return;
   }
 
-  if (state.mode === 'rig' && state.rigTool === 'brush') {
+  if (state.mode === 'setup' && state.rigTool === 'brush') {
     el.overlayCanvas.style.cursor = 'crosshair';
     return;
   }
@@ -908,27 +1114,12 @@ el.overlayCanvas.addEventListener('pointermove', (e) => {
     return;
   }
 
-  const cw = state.processedCanvas?.width || 384;
-  const ch = state.processedCanvas?.height || 384;
-
   if (state.draggingJointId) {
     el.overlayCanvas.style.cursor = 'grabbing';
     const jt = state.skeleton.joints.find((j) => j.id === state.draggingJointId);
-    if (jt) {
-      jt.x = Math.max(0, Math.min(cw, pt.x));
-      jt.y = Math.max(0, Math.min(ch, pt.y));
-
-      if (state.mirrorRig && jt.mirror) {
-        const partner = state.skeleton.joints.find((j) => j.id === jt.mirror);
-        if (partner) {
-          const cx = state.skeleton.centerX;
-          partner.x = Math.max(0, Math.min(cw, cx + (cx - jt.x)));
-          partner.y = jt.y;
-        }
-      }
-    }
+    if (jt) applyJointMove(jt, pt.x, pt.y);
   } else {
-    const hovered = findNearestJoint(pt.x, pt.y, 28 / view.scale);
+    const hovered = findNearestJoint(pt.x, pt.y, 34 / view.scale);
     state.hoveredJointId = hovered ? hovered.id : null;
     el.overlayCanvas.style.cursor = hovered ? 'grab' : 'default';
   }
@@ -949,7 +1140,7 @@ el.overlayCanvas.addEventListener('pointerup', (e) => {
   }
 });
 
-// ---- Left & Right Panel Controls ----
+// ---- Panel Controls ----
 el.chkRemoveBg.addEventListener('change', () => {
   state.removeBg = el.chkRemoveBg.checked;
   el.bgToleranceGroup.style.opacity = state.removeBg ? '1' : '0.45';
@@ -966,7 +1157,6 @@ el.rngBgTol.addEventListener('change', () => {
 
 el.chkPixelArt.addEventListener('change', () => {
   state.pixelArt = el.chkPixelArt.checked;
-  syncPlaytestCharacter();
 });
 
 el.selTemplate.addEventListener('change', () => {
@@ -987,6 +1177,7 @@ el.selTemplate.addEventListener('change', () => {
   state.skeleton = autoDetectSkeleton(state.processedCanvas, state.templateId, state.viewDirection);
   state.partMap = autoSegmentParts(state.processedCanvas, state.skeleton);
   rebuildMeshAndLayersFromCurrentRig();
+  persistActiveAssetRig();
 });
 
 el.chkMirror.addEventListener('change', () => {
@@ -998,8 +1189,8 @@ el.btnSaveRig.addEventListener('click', () => {
   const name = el.inpCharName.value.trim() || 'aetheria_hero';
   downloadJSON(
     {
-      app: 'Auto Skeleton Studio v4',
-      version: 4,
+      app: 'Auto Skeleton Studio v5',
+      version: 5,
       viewDirection: state.viewDirection,
       renderMode: state.renderMode,
       skeleton: state.skeleton,
@@ -1025,6 +1216,7 @@ el.rigFileInput.addEventListener('change', (e) => {
         updateDirectionButtonsUI();
         state.partMap = autoSegmentParts(state.processedCanvas, state.skeleton);
         rebuildMeshAndLayersFromCurrentRig();
+        persistActiveAssetRig();
       }
     } catch (_) {
       alert('File Rig JSON tidak valid.');
@@ -1049,7 +1241,6 @@ el.chkOnionSkin?.addEventListener('change', () => {
 el.chkFlipX.addEventListener('change', () => {
   state.flipX = el.chkFlipX.checked;
 });
-
 el.selSlashColor?.addEventListener('change', () => {
   state.slashColor = el.selSlashColor.value;
 });
@@ -1071,6 +1262,7 @@ function applyCustomActionPrompt() {
   if (el.valIntensity) el.valIntensity.textContent = `${Math.round(res.intensity * 100)}%`;
   buildAnimationButtons();
   buildFrameStripBar();
+  setAnimateView('single');
   if (state.mode !== 'animate') setMode('animate');
 }
 
@@ -1086,12 +1278,13 @@ function buildFrameStripBar() {
   const count = animDef.defaultFrames || 8;
   for (let i = 0; i < count; i++) {
     const pill = document.createElement('button');
+    pill.type = 'button';
     pill.className = 'frame-pill' + (i === 0 ? ' active' : '');
     pill.textContent = String(i + 1);
-    pill.title = `Lompat ke Frame ${i + 1} / ${count}`;
+    pill.title = `Frame ${i + 1} / ${count}`;
     pill.addEventListener('click', () => {
       state.playing = false;
-      el.btnPlayPause.textContent = '▶ Play';
+      el.btnPlayPause.textContent = 'Play';
       state.phase = i / count;
       el.rngTimeline.value = String(Math.round(state.phase * 1000));
     });
@@ -1103,28 +1296,30 @@ function buildAnimationButtons() {
   el.animGrid.innerHTML = '';
   for (const anim of ANIMATION_LIST) {
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.className = 'anim-btn' + (anim.id === state.activeAnim ? ' active' : '');
-    btn.innerHTML = `<span class="anim-icon">${anim.icon}</span><span>${anim.name}</span>`;
+    btn.innerHTML = `<span>${anim.name}</span>`;
     btn.addEventListener('click', () => {
       state.activeAnim = anim.id;
       state.phase = 0;
-      if (state.mode === 'rig' || state.mode === 'multigrid') setMode('animate');
       el.animGrid.querySelectorAll('.anim-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       buildFrameStripBar();
+      if (state.animateView === 'grid') setAnimateView('single');
     });
     el.animGrid.appendChild(btn);
   }
 }
 
+el.btnPlayPause.textContent = state.playing ? 'Pause' : 'Play';
 el.btnPlayPause.addEventListener('click', () => {
   state.playing = !state.playing;
-  el.btnPlayPause.textContent = state.playing ? '⏸ Pause' : '▶ Play';
+  el.btnPlayPause.textContent = state.playing ? 'Pause' : 'Play';
 });
 
 el.rngTimeline.addEventListener('input', () => {
   state.playing = false;
-  el.btnPlayPause.textContent = '▶ Play';
+  el.btnPlayPause.textContent = 'Play';
   state.phase = Number(el.rngTimeline.value) / 1000;
 });
 
@@ -1136,13 +1331,11 @@ el.rngSpeed.addEventListener('input', () => {
 el.rngIntensity.addEventListener('input', () => {
   state.intensity = Number(el.rngIntensity.value);
   el.valIntensity.textContent = `${Math.round(state.intensity * 100)}%`;
-  syncPlaytestCharacter();
 });
 
 el.rngSquash.addEventListener('input', () => {
   state.squash = Number(el.rngSquash.value);
   el.valSquash.textContent = `${Math.round(state.squash * 100)}%`;
-  syncPlaytestCharacter();
 });
 
 el.rngZoom.addEventListener('input', () => {
@@ -1150,7 +1343,7 @@ el.rngZoom.addEventListener('input', () => {
   el.valZoom.textContent = `${Math.round(state.zoom * 100)}%`;
 });
 
-// ---- Export Modal & Engine Code Copy ----
+// ---- Export Modal ----
 function buildExportPreview() {
   if (!state.processedCanvas || !state.skeleton) return;
 
@@ -1235,15 +1428,13 @@ el.btnCopyCode?.addEventListener('click', () => {
   if (!state.lastExport?.codeSnippet) return;
   navigator.clipboard?.writeText(state.lastExport.codeSnippet);
   const orig = el.btnCopyCode.textContent;
-  el.btnCopyCode.textContent = '✅ Tersalin!';
+  el.btnCopyCode.textContent = 'Tersalin!';
   setTimeout(() => { el.btnCopyCode.textContent = orig; }, 1400);
 });
 
 el.btnDownloadPng.addEventListener('click', () => {
   if (!state.lastExport) buildExportPreview();
-  if (state.lastExport) {
-    downloadCanvasPNG(state.lastExport.sheetCanvas, state.lastExport.imageFileName);
-  }
+  if (state.lastExport) downloadCanvasPNG(state.lastExport.sheetCanvas, state.lastExport.imageFileName);
 });
 
 el.btnDownloadJson.addEventListener('click', () => {
@@ -1282,7 +1473,7 @@ el.btnDownloadGif?.addEventListener('click', () => {
 el.btnDownloadWebm?.addEventListener('click', async () => {
   if (!state.processedCanvas || !state.skeleton) return;
   const origText = el.btnDownloadWebm.textContent;
-  el.btnDownloadWebm.textContent = '⏳ Merekam WebM...';
+  el.btnDownloadWebm.textContent = 'Merekam...';
   el.btnDownloadWebm.disabled = true;
   try {
     const charName = el.inpCharName.value.trim() || 'aetheria_hero';
@@ -1307,10 +1498,17 @@ el.btnDownloadWebm?.addEventListener('click', async () => {
   }
 });
 
+el.selPerfMode?.addEventListener('change', () => {
+  state.perfMode = el.selPerfMode.value;
+  handleResize();
+  rebuildMeshAndLayersFromCurrentRig();
+});
+
 // ---- Resize & Main Animation Loop ----
 function handleResize() {
   const rect = el.viewportStage.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
+  const maxDpr = state.perfMode === 'fast' ? 1.5 : 2;
+  const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
   const w = Math.max(200, Math.round(rect.width * dpr));
   const h = Math.max(200, Math.round(rect.height * dpr));
 
@@ -1318,8 +1516,6 @@ function handleResize() {
   el.charCanvas.height = h;
   el.overlayCanvas.width = w;
   el.overlayCanvas.height = h;
-
-  playtest.resize(Math.max(200, Math.round(rect.width)), Math.max(200, Math.round(rect.height)));
 }
 
 window.addEventListener('resize', handleResize);
@@ -1340,10 +1536,21 @@ function tick(now) {
     }
   }
 
-  if (state.mode === 'playtest') {
-    playtest.update(dt);
-  } else if (state.mode === 'multigrid' && state.skeleton) {
-    state.phase = (state.phase + dt * 1.25 * state.speed) % 1;
+  if (state.mode === 'videosheet') {
+    requestAnimationFrame(tick);
+    return;
+  }
+
+  if (state.mode === 'animate' && state.animateView === 'grid' && state.skeleton) {
+    if (now - state.lastGridTick < 48) {
+      requestAnimationFrame(tick);
+      return;
+    }
+    const gridDt = Math.min(0.1, (now - state.lastGridTick) / 1000);
+    state.lastGridTick = now;
+    if (state.playing) state.phase = (state.phase + gridDt * 1.15 * state.speed) % 1;
+    const gridSlot = Math.floor(state.phase * 16);
+
     const cw = state.processedCanvas?.width || 384;
     const ch = state.processedCanvas?.height || 384;
     const fitScale = Math.min((160 * 0.80) / cw, (160 * 0.80) / ch);
@@ -1351,18 +1558,27 @@ function tick(now) {
     const offsetY = (160 - ch * fitScale) * 0.52;
 
     for (const item of state.multiGridCards) {
-      const pose = evaluateAnimation(item.animId, state.phase, state.skeleton, {
+      const pose = evaluateAnimation(item.animId, gridSlot / 16, state.skeleton, {
         intensity: state.intensity,
         squash: state.squash,
+        slashColor: state.slashColor || null,
       });
       const { posedJoints, boneTransforms } = solveForwardKinematics(state.skeleton, pose);
       item.ctx.clearRect(0, 0, 160, 160);
-      const view = { offsetX, offsetY, scale: fitScale, flipX: state.flipX, flash: pose.flash || 0 };
+      const cacheKey = state.perfMode === 'fast'
+        ? `g_${item.animId}_${gridSlot}_${state.pixelArt ? 1 : 0}`
+        : null;
+      const view = { offsetX, offsetY, scale: fitScale, flipX: state.flipX, flash: pose.flash || 0, showVfx: state.showVfx, cacheKey };
 
       if (state.renderMode === 'hybrid_mesh' && state.mesh) {
-        deformMesh(state.mesh, boneTransforms);
+        if (!cacheKey || !state.mesh._frameCache?.has(cacheKey)) {
+          deformMesh(state.mesh, boneTransforms);
+        } else {
+          state.mesh.fx = boneTransforms.fx || null;
+        }
         renderDeformedMesh2D(item.ctx, state.processedCanvas, state.mesh, view, state.pixelArt);
       } else {
+        ensurePartLayers();
         renderCutoutCharacter(item.ctx, 160, 160, {
           partLayers: state.partLayers,
           skeleton: state.skeleton,
@@ -1374,32 +1590,50 @@ function tick(now) {
         });
       }
     }
-  } else if (state.partLayers && state.skeleton) {
+  } else if (state.skeleton) {
     const view = getViewTransform();
     const cw = state.processedCanvas?.width || 384;
     const ch = state.processedCanvas?.height || 384;
 
     charCtx.clearRect(0, 0, el.charCanvas.width, el.charCanvas.height);
 
-    if (state.mode === 'rig' || state.draggingJointId) {
+    // Freeze to static Bind Pose in Setup/Pivot mode or while dragging any joint!
+    if (state.mode === 'setup' || state.draggingJointId) {
       const bindPose = {
         rootOffset: { x: 0, y: 0 },
         rootScale: { x: 1, y: 1 },
         rotations: {},
       };
       const { posedJoints } = solveForwardKinematics(state.skeleton, bindPose);
+      state.lastPosedJoints = posedJoints;
 
-      renderCutoutCharacter(charCtx, el.charCanvas.width, el.charCanvas.height, {
-        partLayers: state.partLayers,
-        skeleton: state.skeleton,
-        posedJoints,
-        pose: bindPose,
-        view,
-        pixelArt: state.pixelArt,
-        explodeAmount: state.explodeAmount,
-        selectedPartId: state.selectedPartId,
-        dimUnselected: state.mode === 'rig' && state.rigTool === 'brush',
-      });
+      if (state.explodeAmount > 0.01 || state.rigTool === 'brush') {
+        ensurePartLayers();
+        renderCutoutCharacter(charCtx, el.charCanvas.width, el.charCanvas.height, {
+          partLayers: state.partLayers,
+          skeleton: state.skeleton,
+          posedJoints,
+          pose: bindPose,
+          view,
+          pixelArt: state.pixelArt,
+          explodeAmount: state.explodeAmount,
+          selectedPartId: state.selectedPartId,
+          dimUnselected: state.rigTool === 'brush',
+        });
+      } else {
+        // Ultra-fast direct sprite draw in static Bind Pose
+        charCtx.save();
+        charCtx.imageSmoothingEnabled = !state.pixelArt;
+        if (view.flipX) {
+          charCtx.translate(view.offsetX + cw * view.scale, view.offsetY);
+          charCtx.scale(-view.scale, view.scale);
+        } else {
+          charCtx.translate(view.offsetX, view.offsetY);
+          charCtx.scale(view.scale, view.scale);
+        }
+        charCtx.drawImage(state.processedCanvas, 0, 0);
+        charCtx.restore();
+      }
 
       drawOverlay(overlayCtx, el.overlayCanvas.width, el.overlayCanvas.height, {
         charWidth: cw,
@@ -1408,6 +1642,7 @@ function tick(now) {
         posedJoints,
         view,
         showSkeleton: true,
+        simplePivotMode: !state.advancedPivots,
         showPartMask: state.showPartMask,
         showHitboxes: state.showHitboxes,
         partMap: state.partMap,
@@ -1437,9 +1672,14 @@ function tick(now) {
         }
       }
 
-      // Optional Onion Skinning (ghost of previous frame)
+      const cacheSlots = state.perfMode === 'fast' ? Math.max(25, animDef.defaultFrames) : 0;
+      const effPhase = cacheSlots > 0 ? Math.floor(state.phase * cacheSlots) / cacheSlots : state.phase;
+      const cacheKey = cacheSlots > 0
+        ? `${state.activeAnim}_${Math.floor(state.phase * cacheSlots)}_${state.pixelArt ? 1 : 0}_${Math.round(state.intensity * 20)}_${Math.round(state.squash * 20)}`
+        : null;
+
       if (state.onionSkin && state.explodeAmount < 0.02) {
-        const prevPhase = (state.phase - 1 / Math.max(4, animDef.defaultFrames) + 1) % 1;
+        const prevPhase = (effPhase - 1 / Math.max(4, animDef.defaultFrames) + 1) % 1;
         const prevPose = evaluateAnimation(state.activeAnim, prevPhase, state.skeleton, {
           intensity: state.intensity,
           squash: state.squash,
@@ -1453,6 +1693,7 @@ function tick(now) {
           deformMesh(state.mesh, prevFk.boneTransforms);
           renderDeformedMesh2D(charCtx, state.processedCanvas, state.mesh, ghostView, state.pixelArt);
         } else {
+          ensurePartLayers();
           renderCutoutCharacter(charCtx, el.charCanvas.width, el.charCanvas.height, {
             partLayers: state.partLayers,
             skeleton: state.skeleton,
@@ -1466,20 +1707,25 @@ function tick(now) {
         charCtx.restore();
       }
 
-      const pose = evaluateAnimation(state.activeAnim, state.phase, state.skeleton, {
+      const pose = evaluateAnimation(state.activeAnim, effPhase, state.skeleton, {
         intensity: state.intensity,
         squash: state.squash,
         slashColor: state.slashColor || null,
       });
       const { posedJoints, boneTransforms } = solveForwardKinematics(state.skeleton, pose);
+      state.lastPosedJoints = posedJoints;
 
-      const renderView = { ...view, flash: pose.flash || 0, showVfx: state.showVfx };
+      const renderView = { ...view, flash: pose.flash || 0, showVfx: state.showVfx, cacheKey };
 
-      // When Explode > 0, show the separated cutout layers; otherwise use selected renderMode!
       if (state.renderMode === 'hybrid_mesh' && state.mesh && state.explodeAmount < 0.02) {
-        deformMesh(state.mesh, boneTransforms);
+        if (!cacheKey || !state.mesh._frameCache?.has(cacheKey)) {
+          deformMesh(state.mesh, boneTransforms);
+        } else {
+          state.mesh.fx = boneTransforms.fx || null;
+        }
         renderDeformedMesh2D(charCtx, state.processedCanvas, state.mesh, renderView, state.pixelArt);
       } else {
+        ensurePartLayers();
         renderCutoutCharacter(charCtx, el.charCanvas.width, el.charCanvas.height, {
           partLayers: state.partLayers,
           skeleton: state.skeleton,
@@ -1498,6 +1744,7 @@ function tick(now) {
         posedJoints,
         view,
         showSkeleton: state.showSkeleton,
+        simplePivotMode: !state.advancedPivots,
         showPartMask: state.showPartMask,
         showHitboxes: state.showHitboxes,
         partMap: state.partMap,
@@ -1515,22 +1762,29 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 
-const videoToSheet = initVideoToSheet({
-  getCharName: () => el.inpCharName.value.trim(),
-});
+// Lazy-load AutoSprite Cloud modal on first click
+const btnOpenCloud = document.getElementById('btnOpenCloud');
+btnOpenCloud?.addEventListener('click', async () => {
+  const mod = await import('./ui/cloud.js');
+  mod.initCloud({
+    getName: () => el.inpCharName.value.trim(),
+    getSpriteBlob: () => new Promise((resolve) => {
+      if (!state.processedCanvas) return resolve(null);
+      state.processedCanvas.toBlob(resolve, 'image/png');
+    }),
+    onOpenVideoSheet: () => setMode('videosheet'),
+  });
+  btnOpenCloud.click();
+}, { once: true });
 
-initCloud({
-  getName: () => el.inpCharName.value.trim(),
-  getSpriteBlob: () => new Promise((resolve) => {
-    if (!state.processedCanvas) return resolve(null);
-    state.processedCanvas.toBlob(resolve, 'image/png');
-  }),
-  onOpenVideoSheet: () => setMode('videosheet'),
-});
-
-// ---- Boot with Bloody Charlotte (25-Frame AutoSprite Custom Combo Attack) by default! ----
+// ---- Boot ----
 buildAnimationButtons();
 buildFrameStripBar();
-handleResize();
-loadPresetCharacter('charlotte');
+setMode('setup');
+el.viewportHint.textContent = 'Memuat karakter...';
+refreshAssetGallery();
 requestAnimationFrame(tick);
+setTimeout(() => {
+  loadPresetCharacter('charlotte');
+  updateHintText();
+}, 24);

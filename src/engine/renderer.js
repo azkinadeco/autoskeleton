@@ -1,11 +1,47 @@
 /**
- * Cutout Part & Skeleton Pivot Overlay Renderer (v3)
- * - High-visibility Draggable Pivot Handles with halo rings & "✋ Tarik Pivot" tooltip
- * - Works in BOTH Animate and Rig tabs so users can drag pivots anytime!
- * - Optional Combat Hurtbox & Weapon Hitbox preview
+ * Full-Joint Pivot & Skeleton Overlay Renderer (v6)
+ * - Shows ALL 16–18 anatomical pivots by default (Kepala, Leher, Dada, Pinggul,
+ *   Pundak Kiri/Kanan, Siku Kiri/Kanan, Tangan Kiri/Kanan,
+ *   Paha Kiri/Kanan, Dengkul Kiri/Kanan, Kaki Kiri/Kanan, + Ujung Senjata).
+ * - Clean color-coded handles with crisp pill labels on hover/select (or all labels when toggled)
+ *   so 16+ pivots stay super easy to grab and never clutter the sprite.
  */
 
-import { PART_DEFINITIONS, PART_BY_INDEX } from './partCutter.js';
+export const SIMPLE_JOINT_IDS = new Set([
+  'head',
+  'chest',
+  'hand_r',
+  'hand_l',
+  'foot_l',
+  'foot_r',
+  'weapon_r',
+  'weapon_l',
+]);
+
+const SHORT_LABELS = {
+  head: 'Kepala',
+  neck: 'Leher',
+  chest: 'Dada',
+  hip: 'Pinggul',
+  shoulder_r: 'Pundak Kiri',
+  elbow_r: 'Siku Kiri',
+  hand_r: 'Tangan Kiri',
+  shoulder_l: 'Pundak Kanan',
+  elbow_l: 'Siku Kanan',
+  hand_l: 'Tangan Kanan',
+  hip_l: 'Paha Kiri',
+  knee_l: 'Dengkul Kiri',
+  foot_l: 'Kaki Kiri',
+  hip_r: 'Paha Kanan',
+  knee_r: 'Dengkul Kanan',
+  foot_r: 'Kaki Kanan',
+  weapon_r: 'Ujung Senjata',
+  weapon_l: 'Ujung Senjata',
+};
+
+export function getShortJointLabel(jt) {
+  return SHORT_LABELS[jt?.id] || jt?.label || jt?.id || '';
+}
 
 export function drawOverlay(ctx, width, height, options) {
   const {
@@ -15,233 +51,168 @@ export function drawOverlay(ctx, width, height, options) {
     posedJoints,
     view,
     showSkeleton = true,
-    showPartMask = false,
+    simplePivotMode = false,
+    showAllLabels = false,
     showHitboxes = false,
-    partMap = null,
     showShadow = true,
     isRigMode = false,
-    explodeAmount = 0,
     selectedJointId = null,
     hoveredJointId = null,
-    selectedPartId = null,
     bounds = null,
     activeAnim = 'idle',
   } = options;
 
   ctx.clearRect(0, 0, width, height);
-  if (!view) return;
+  if (!joints || !posedJoints) return;
 
-  const { offsetX, offsetY, scale, flipX } = view;
-  const toScreen = (x, y) => {
-    const px = flipX ? charWidth - x : x;
-    return [px * scale + offsetX, y * scale + offsetY];
+  const toScreen = (pt) => {
+    const mx = view.flipX ? charWidth - pt.x : pt.x;
+    return {
+      x: view.offsetX + mx * view.scale,
+      y: view.offsetY + pt.y * view.scale,
+    };
   };
 
-  // 1. Ground shadow ellipse
+  // Subtle ground shadow ellipse
   if (showShadow && bounds) {
-    const [gx, gy] = toScreen((bounds.minX + bounds.maxX) * 0.5, bounds.maxY + 4);
-    const rx = Math.max(22, bounds.width * 0.36 * scale);
-    const ry = Math.max(7, rx * 0.24);
+    const footY = view.offsetY + bounds.maxY * view.scale;
+    const centerX = view.offsetX + (bounds.minX + bounds.width * 0.5) * view.scale;
+    const rx = Math.max(26, bounds.width * 0.30 * view.scale);
+    const ry = Math.max(6, rx * 0.19);
     ctx.save();
-    const grad = ctx.createRadialGradient(gx, gy, rx * 0.1, gx, gy, rx);
-    grad.addColorStop(0, 'rgba(0, 0, 0, 0.44)');
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
     ctx.beginPath();
-    ctx.ellipse(gx, gy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(centerX, footY + 4, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
 
-  // 2. Color-coded Part Segmentation Mask overlay
-  if (showPartMask && partMap && explodeAmount < 0.05) {
-    ctx.save();
-    const step = 3;
-    for (let y = 0; y < charHeight; y += step) {
-      for (let x = 0; x < charWidth; x += step) {
-        const pIdx = partMap[y * charWidth + x];
-        if (!pIdx) continue;
-        const def = PART_BY_INDEX[pIdx];
-        if (!def) continue;
-        const isSel = selectedPartId === def.id;
-        ctx.fillStyle = def.color + (isSel ? 'aa' : '44');
-        const [sx, sy] = toScreen(x, y);
-        ctx.fillRect(sx, sy, Math.ceil(step * scale), Math.ceil(step * scale));
-      }
-    }
-    ctx.restore();
-  }
-
-  const activeMap = isRigMode
-    ? Object.fromEntries((joints || []).map((j) => [j.id, j]))
-    : posedJoints;
-
-  if (!activeMap) return;
-
-  // 3. Optional RPG Combat Hurtbox & Weapon Attack Box
+  // Optional hitbox preview
   if (showHitboxes && bounds) {
+    const p1 = toScreen({ x: bounds.minX, y: bounds.minY });
+    const p2 = toScreen({ x: bounds.maxX, y: bounds.maxY });
+    const x = Math.min(p1.x, p2.x);
+    const y = Math.min(p1.y, p2.y);
+    const w = Math.abs(p2.x - p1.x);
+    const h = Math.abs(p2.y - p1.y);
     ctx.save();
-    const hip = activeMap.hip || { x: (bounds.minX + bounds.maxX) * 0.5, y: (bounds.minY + bounds.maxY) * 0.6 };
-    const head = activeMap.head || { x: hip.x, y: bounds.minY + 20 };
-    const [hx0, hy0] = toScreen(hip.x - bounds.width * 0.22, head.y - 18);
-    const [hx1, hy1] = toScreen(hip.x + bounds.width * 0.22, bounds.maxY);
-
-    // Green Hurtbox (Body collision)
     ctx.strokeStyle = '#22c55e';
-    ctx.fillStyle = 'rgba(34, 197, 94, 0.12)';
-    ctx.lineWidth = 1.8;
-    ctx.setLineDash([5, 3]);
-    const bx = Math.min(hx0, hx1), by = Math.min(hy0, hy1);
-    const bw = Math.abs(hx1 - hx0), bh = Math.abs(hy1 - hy0);
-    ctx.fillRect(bx, by, bw, bh);
-    ctx.strokeRect(bx, by, bw, bh);
+    ctx.fillStyle = 'rgba(34, 197, 94, 0.10)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
 
-    // Red Weapon Hitbox (around hand_r / sword tip)
-    if (activeMap.hand_r && ['attack', 'dash', 'gather', 'run'].includes(activeAnim)) {
-      const [wx, wy] = toScreen(activeMap.hand_r.x, activeMap.hand_r.y);
-      const rad = bounds.width * 0.24 * scale;
-      ctx.strokeStyle = '#ef4444';
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
-      ctx.beginPath();
-      ctx.arc(wx, wy, rad, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  // 4. Exploded Cutout Connectors & Part Labels
-  if (explodeAmount > 0.02 && bounds) {
-    const bh = bounds.height || 200;
-    for (const part of PART_DEFINITIONS) {
-      const pJoint = activeMap[part.pivotJoint];
-      if (!pJoint) continue;
-
-      const expX = pJoint.x + explodeAmount * part.explodeVec.dx * bh;
-      const expY = pJoint.y + explodeAmount * part.explodeVec.dy * bh;
-      const [sx0, sy0] = toScreen(pJoint.x, pJoint.y);
-      const [sx1, sy1] = toScreen(expX, expY);
-
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = part.color + 'cc';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(sx0, sy0);
-      ctx.lineTo(sx1, sy1);
-      ctx.stroke();
-
-      ctx.setLineDash([]);
-      ctx.fillStyle = part.color;
-      ctx.beginPath();
-      ctx.arc(sx1, sy1, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#090d16';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-
-      if (explodeAmount > 0.25) {
-        ctx.font = '600 10.5px system-ui, -apple-system, sans-serif';
-        const tw = ctx.measureText(part.label).width;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    if (activeAnim === 'attack' || activeAnim === 'combo' || activeAnim === 'cast') {
+      const hr = posedJoints.weapon_r || posedJoints.hand_r || posedJoints.hand_l;
+      if (hr) {
+        const hs = toScreen(hr);
+        ctx.strokeStyle = '#f43f5e';
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.16)';
+        ctx.setLineDash([]);
         ctx.beginPath();
-        ctx.roundRect(sx1 - tw * 0.5 - 5, sy1 - 23, tw + 10, 16, 4);
-        ctx.fill();
-        ctx.fillStyle = part.color;
-        ctx.fillText(part.label, sx1 - tw * 0.5, sy1 - 11);
-      }
-      ctx.restore();
-    }
-  }
-
-  // 5. Skeleton Bones & High-Visibility Draggable Pivot Handles
-  if (showSkeleton && joints) {
-    for (const jt of joints) {
-      if (!jt.parent || !activeMap[jt.parent] || !activeMap[jt.id]) continue;
-      const p = activeMap[jt.parent];
-      const c = activeMap[jt.id];
-      const [x0, y0] = toScreen(p.x, p.y);
-      const [x1, y1] = toScreen(c.x, c.y);
-
-      const dx = x1 - x0;
-      const dy = y1 - y0;
-      const len = Math.hypot(dx, dy);
-      if (len < 2) continue;
-
-      const nx = -dy / len;
-      const ny = dx / len;
-      const bulge = Math.min(6, Math.max(2.4, len * 0.11));
-      const mx = x0 + dx * 0.22;
-      const my = y0 + dy * 0.22;
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(mx + nx * bulge, my + ny * bulge);
-      ctx.lineTo(x1, y1);
-      ctx.lineTo(mx - nx * bulge, my - ny * bulge);
-      ctx.closePath();
-
-      ctx.fillStyle = jt.color + '48';
-      ctx.fill();
-      ctx.strokeStyle = jt.color;
-      ctx.lineWidth = isRigMode ? 2.2 : 1.6;
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    for (const jt of joints) {
-      const pos = activeMap[jt.id];
-      if (!pos) continue;
-      const [sx, sy] = toScreen(pos.x, pos.y);
-      const isSelected = jt.id === selectedJointId;
-      const isHovered = jt.id === hoveredJointId;
-      const radius = isSelected ? 9 : isHovered ? 8.5 : isRigMode ? 6.8 : 5.2;
-
-      ctx.save();
-      // Outer glowing halo ring so user clearly sees it's a draggable pivot handle
-      if (isHovered || isSelected || isRigMode) {
-        ctx.beginPath();
-        ctx.arc(sx, sy, radius + (isHovered ? 5 : 3.5), 0, Math.PI * 2);
-        ctx.fillStyle = isHovered
-          ? 'rgba(56, 189, 248, 0.32)'
-          : isSelected
-            ? 'rgba(250, 204, 21, 0.28)'
-            : 'rgba(255, 255, 255, 0.14)';
-        ctx.fill();
-      }
-
-      ctx.beginPath();
-      ctx.arc(sx, sy, radius, 0, Math.PI * 2);
-      ctx.fillStyle = isSelected ? '#ffffff' : jt.color;
-      ctx.fill();
-      ctx.lineWidth = isSelected || isHovered ? 2.6 : 1.8;
-      ctx.strokeStyle = '#090d16';
-      ctx.stroke();
-
-      // Crosshair inside pivot handle
-      ctx.fillStyle = '#090d16';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 2, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (isHovered || isSelected) {
-        ctx.font = '600 11.5px system-ui, -apple-system, sans-serif';
-        const text = `✋ Tarik Pivot: ${jt.label}`;
-        const tw = ctx.measureText(text).width;
-        const bx = Math.min(width - tw - 18, Math.max(10, sx + 14));
-        const by = Math.max(22, sy - 10);
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
-        ctx.strokeStyle = jt.color;
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.roundRect(bx - 6, by - 13, tw + 12, 20, 5);
+        ctx.arc(hs.x, hs.y, 30 * view.scale, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillText(text, bx, by + 1);
       }
-      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  if (!showSkeleton) return;
+
+  ctx.save();
+
+  // 1. Draw bone connector lines
+  ctx.lineCap = 'round';
+  for (const jt of joints) {
+    if (!jt.parent) continue;
+    const p = posedJoints[jt.parent];
+    const c = posedJoints[jt.id];
+    if (!p || !c) continue;
+    const sp = toScreen(p);
+    const sc = toScreen(c);
+    const isSelBone = jt.id === selectedJointId || jt.parent === selectedJointId;
+
+    // Dark outline for contrast against any sprite background
+    ctx.strokeStyle = 'rgba(10, 12, 18, 0.72)';
+    ctx.lineWidth = isRigMode ? 4.2 : 3;
+    ctx.beginPath();
+    ctx.moveTo(sp.x, sp.y);
+    ctx.lineTo(sc.x, sc.y);
+    ctx.stroke();
+
+    // Inner bone line
+    ctx.strokeStyle = isSelBone ? '#818cf8' : (isRigMode ? 'rgba(226, 232, 240, 0.72)' : 'rgba(226, 232, 240, 0.42)');
+    ctx.lineWidth = isSelBone ? 2.4 : (isRigMode ? 2 : 1.5);
+    ctx.beginPath();
+    ctx.moveTo(sp.x, sp.y);
+    ctx.lineTo(sc.x, sc.y);
+    ctx.stroke();
+  }
+
+  // 2. Draw pivot handles (unselected first, hovered/selected on top)
+  const visibleJoints = joints.filter((jt) => !simplePivotMode || SIMPLE_JOINT_IDS.has(jt.id));
+  const sortedJoints = visibleJoints.slice().sort((a, b) => {
+    const pa = a.id === selectedJointId ? 2 : a.id === hoveredJointId ? 1 : 0;
+    const pb = b.id === selectedJointId ? 2 : b.id === hoveredJointId ? 1 : 0;
+    return pa - pb;
+  });
+
+  for (const jt of sortedJoints) {
+    const pos = posedJoints[jt.id];
+    if (!pos) continue;
+    const s = toScreen(pos);
+    const isSelected = jt.id === selectedJointId;
+    const isHovered = jt.id === hoveredJointId;
+    const baseR = isRigMode ? 6.5 : 4.5;
+    const r = isSelected ? baseR + 3 : isHovered ? baseR + 2 : baseR;
+
+    if (isSelected || isHovered) {
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, r + 5, 0, Math.PI * 2);
+      ctx.fillStyle = isSelected ? 'rgba(99, 102, 241, 0.28)' : 'rgba(255, 255, 255, 0.2)';
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = jt.color || '#818cf8';
+    ctx.fill();
+    ctx.lineWidth = isSelected ? 2.8 : 2;
+    ctx.strokeStyle = isSelected ? '#ffffff' : '#0b0d14';
+    ctx.stroke();
+
+    // Inner bright dot for precise center alignment
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, isSelected ? 2.2 : 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    // Label pill: always shown on selected/hovered, or on all pins if showAllLabels is checked
+    if (isSelected || isHovered || (isRigMode && showAllLabels)) {
+      const label = getShortJointLabel(jt);
+      ctx.font = `${isSelected || isHovered ? '600 11.5px' : '500 10px'} Inter, system-ui, -apple-system, sans-serif`;
+      const tw = ctx.measureText(label).width;
+      const padX = 7;
+      const pillH = isSelected || isHovered ? 20 : 17;
+      const pillW = tw + padX * 2;
+      const px = Math.min(width - pillW - 6, Math.max(6, s.x + r + 8));
+      const py = Math.min(height - pillH - 6, Math.max(6, s.y - pillH * 0.5));
+
+      ctx.fillStyle = isSelected ? 'rgba(79, 70, 229, 0.94)' : 'rgba(13, 15, 20, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(px, py, pillW, pillH, 5);
+      ctx.fill();
+      ctx.strokeStyle = isSelected ? '#a5b4fc' : 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, px + padX, py + pillH * 0.5 + 0.5);
     }
   }
+
+  ctx.restore();
 }

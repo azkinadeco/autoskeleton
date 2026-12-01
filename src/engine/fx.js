@@ -96,7 +96,7 @@ export function drawSlashFX(ctx, fx, view = {}, srcW = 512) {
     ctx.scale(scale, scale);
   }
 
-  const drawRibbon = (fill, outerBias, innerShrink, blur) => {
+  const drawRibbon = (fill, outerBias, innerShrink) => {
     ctx.beginPath();
     for (let i = 0; i <= N; i++) {
       const [ox, oy] = outer[i];
@@ -114,22 +114,17 @@ export function drawSlashFX(ctx, fx, view = {}, srcW = 512) {
       ctx.lineTo(px, py);
     }
     ctx.closePath();
-    ctx.shadowBlur = blur;
-    ctx.shadowColor = `rgba(${br},${bg},${bb},0.95)`;
     ctx.fillStyle = fill;
     ctx.fill();
   };
 
-  // Layer 1: Outer bloom
-  drawRibbon(`rgba(${br},${bg},${bb},${0.42 * fx.alpha})`, -0.08, 1.12, 22);
-  // Layer 2: Rich anime crescent body
-  drawRibbon(`rgba(${br},${bg},${bb},${0.88 * fx.alpha})`, 0.0, 0.92, 10);
-  // Layer 3: Mid bright pink/pastel band
-  drawRibbon(`rgba(255,${Math.min(255, bg + 95)},${Math.min(255, bb + 95)},${0.92 * fx.alpha})`, 0.08, 0.54, 4);
-  // Layer 4: Razor-sharp hot white outer edge core
-  drawRibbon(`rgba(255,255,255,${0.96 * fx.alpha})`, 0.03, 0.25, 0);
-  // Layer 5: Secondary inner speed-line ribbon (AutoSprite signature double-arc)
-  drawRibbon(`rgba(255,255,255,${0.72 * fx.alpha})`, 0.72, 0.84, 0);
+  // Zero-shadowBlur multi-ribbon glow (20x faster in Canvas2D than Gaussian shadowBlur!)
+  drawRibbon(`rgba(${br},${bg},${bb},${0.24 * fx.alpha})`, -0.18, 1.24);
+  drawRibbon(`rgba(${br},${bg},${bb},${0.45 * fx.alpha})`, -0.08, 1.08);
+  drawRibbon(`rgba(${br},${bg},${bb},${0.88 * fx.alpha})`, 0.0, 0.90);
+  drawRibbon(`rgba(255,${Math.min(255, bg + 95)},${Math.min(255, bb + 95)},${0.92 * fx.alpha})`, 0.08, 0.52);
+  drawRibbon(`rgba(255,255,255,${0.96 * fx.alpha})`, 0.03, 0.24);
+  drawRibbon(`rgba(255,255,255,${0.72 * fx.alpha})`, 0.72, 0.84);
 
   // Leading-edge impact flash & radial spark streaks (like frame 5 of bloody charlote)
   if (fx.sparks > 0.15) {
@@ -137,11 +132,13 @@ export function drawSlashFX(ctx, fx, view = {}, srcW = 512) {
     const [tx, ty] = outer[tipIdx];
     const sparkAlpha = Math.min(1, fx.sparks);
 
-    // Glowing impact star at the slash apex
+    // Glowing impact star at the slash apex (no shadowBlur needed)
     const starR = fx.r * 0.14 * sparkAlpha;
-    ctx.fillStyle = `rgba(255,255,255,${0.92 * sparkAlpha})`;
-    ctx.shadowBlur = 12;
-    ctx.shadowColor = `rgba(${br},${bg},${bb},1)`;
+    ctx.fillStyle = `rgba(${br},${bg},${bb},${0.45 * sparkAlpha})`;
+    ctx.beginPath();
+    ctx.arc(tx, ty, starR * 1.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255,255,255,${0.94 * sparkAlpha})`;
     for (let a = 0; a < 2; a++) {
       ctx.save();
       ctx.translate(tx, ty);

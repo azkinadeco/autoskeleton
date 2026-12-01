@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto Skeleton — Characters</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="page-scroll">
+  <div class="hub-shell">
+    <header class="topbar">
+      <a class="brand brand-link" href="./index.html">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="5" r="2.5"/><line x1="12" y1="7.5" x2="12" y2="15"/><line x1="7" y1="10.5" x2="17" y2="10.5"/><line x1="12" y1="15" x2="8.5" y2="21"/><line x1="12" y1="15" x2="15.5" y2="21"/>
+          </svg>
+        </div>
+        <h1>Auto Skeleton</h1>
+      </a>
+
+      <nav class="mode-tabs" aria-label="Langkah Kerja">
+        <a class="tab-btn active" href="./index.html" aria-current="page">1. Characters</a>
+        <a class="tab-btn" href="./animate.html">2. Animate</a>
+        <a class="tab-btn" href="./export.html">3. Export</a>
+        <a class="tab-btn" href="./pivot.html">Fix Pivot</a>
+        <a class="tab-btn" href="./ai.html">AI &amp; Video</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <label class="btn btn-primary" for="hubFileInput">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>Upload Sprite</span>
+        </label>
+        <input type="file" id="hubFileInput" accept="image/png,image/webp,image/jpeg" multiple hidden />
+      </div>
+    </header>
+
+    <main class="hub-main">
+      <div class="hub-header">
+        <div>
+          <h2>Pilih atau Upload Karakter</h2>
+          <p>Pilih tipe <strong>Humanoid</strong> (ksatria/anime) atau <strong>Creature / Bebas</strong> (monster/chibi/objek anti-robek), lalu klik <strong>Animate</strong>.</p>
+        </div>
+        <div class="type-pill-bar" role="group" aria-label="Tipe karakter upload">
+          <button class="type-pill active" id="btnTypeHumanoid" type="button">Humanoid</button>
+          <button class="type-pill" id="btnTypeCreature" type="button">Creature / Bebas</button>
+        </div>
+      </div>
+
+      <div class="hub-drop" id="hubDropzone" role="button" tabindex="0">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span>Tarik gambar PNG / WebP ke sini untuk langsung dianimasikan</span>
+      </div>
+
+      <!-- Saved Characters (IndexedDB) -->
+      <section class="hub-section hidden" id="savedSection">
+        <div class="hub-section-head">
+          <h3>Karakter Kamu</h3>
+          <span class="muted" id="lblSavedCount" aria-live="polite">0 karakter</span>
+        </div>
+        <div class="char-grid" id="savedCharGrid"></div>
+      </section>
+
+      <!-- Built-in Presets -->
+      <section class="hub-section">
+        <div class="hub-section-head">
+          <h3>Contoh Karakter Siap Pakai</h3>
+          <span class="muted">Klik Animate untuk langsung preview gerakan</span>
+        </div>
+        <div class="char-grid" id="presetCharGrid"></div>
+      </section>
+
+      <!-- AI & Video Tool Banner -->
+      <section class="hub-section">
+        <a class="tool-card" href="./ai.html" style="flex-direction:row;align-items:center;justify-content:space-between;gap:16px">
+          <div>
+            <div class="tool-title">Punya gambar pose rumit atau ingin gerak AI 100% seperti AutoSprite?</div>
+            <p>Gunakan halaman <strong>AI &amp; Video → Sprite Sheet</strong> (AutoSprite Cloud API / Wan 2.1 / ComfyUI lokal).</p>
+          </div>
+          <span class="btn btn-secondary btn-sm">Buka AI &amp; Video →</span>
+        </a>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./src/pages/homePage.js"></script>
+</body>
+</html>

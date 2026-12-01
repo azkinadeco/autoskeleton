@@ -26,12 +26,12 @@ function segDist(px, py, ax, ay, bx, by) {
   return { dist: Math.hypot(px - ax - t * dx, py - ay - t * dy), t };
 }
 
-export function buildCharacterMesh(canvas, targetCols = 34) {
+export function buildCharacterMesh(canvas, targetCols = 20) {
   const w = canvas.width;
   const h = canvas.height;
   const aspect = h / Math.max(1, w);
-  const cols = Math.max(16, Math.min(48, targetCols));
-  const rows = Math.max(16, Math.min(60, Math.round(cols * aspect)));
+  const cols = Math.max(12, Math.min(32, targetCols));
+  const rows = Math.max(12, Math.min(38, Math.round(cols * aspect)));
 
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const data = ctx.getImageData(0, 0, w, h).data;
@@ -197,7 +197,7 @@ export function computeSkinWeights(mesh, canvas, skeleton, rigidity = 3.2, partM
 
   const w = canvas.width;
   const h = canvas.height;
-  const maxGrid = 88;
+  const maxGrid = 64;
   const scale = maxGrid / Math.max(w, h);
   const gw = Math.max(16, Math.round(w * scale));
   const gh = Math.max(16, Math.round(h * scale));
@@ -466,6 +466,7 @@ export function computeSkinWeights(mesh, canvas, skeleton, rigidity = 3.2, partM
       mesh.sway[v] = smoothstep(1.05, 1.9, hd);
     }
   }
+  mesh._frameCache = new Map();
 }
 
 export function deformMesh(mesh, boneTransforms) {
@@ -515,10 +516,27 @@ export function deformMesh(mesh, boneTransforms) {
  */
 export function renderDeformedMesh2D(targetCtx, imageCanvas, mesh, view = {}, pixelArt = false) {
   if (!mesh || !imageCanvas || mesh.indices.length === 0) return;
-  const { offsetX = 0, offsetY = 0, scale = 1, flipX = false, flash = 0 } = view;
+  const { offsetX = 0, offsetY = 0, scale = 1, flipX = false, flash = 0, cacheKey = null } = view;
 
   const srcW = mesh.width;
   const srcH = mesh.height;
+
+  if (cacheKey && flash <= 0.01 && mesh._frameCache?.has(cacheKey)) {
+    const cachedCanvas = mesh._frameCache.get(cacheKey);
+    targetCtx.save();
+    targetCtx.imageSmoothingEnabled = !pixelArt;
+    targetCtx.translate(offsetX, offsetY);
+    if (flipX) {
+      targetCtx.translate(srcW * scale, 0);
+      targetCtx.scale(-scale, scale);
+    } else {
+      targetCtx.scale(scale, scale);
+    }
+    targetCtx.drawImage(cachedCanvas, 0, 0);
+    targetCtx.restore();
+    if (mesh.fx) drawSlashFX(targetCtx, mesh.fx, view, srcW);
+    return;
+  }
 
   if (!targetCtx._meshWorkCanvas) {
     targetCtx._meshWorkCanvas = document.createElement('canvas');
@@ -574,6 +592,13 @@ export function renderDeformedMesh2D(targetCtx, imageCanvas, mesh, view = {}, pi
     const [ex1, ey1] = expand(dx1, dy1);
     const [ex2, ey2] = expand(dx2, dy2);
 
+    // Sample only the source triangle's tight sub-rectangle instead of the entire 420x420 image!
+    const bx0 = Math.max(0, Math.floor(Math.min(sx0, sx1, sx2)) - 2);
+    const by0 = Math.max(0, Math.floor(Math.min(sy0, sy1, sy2)) - 2);
+    const bw = Math.min(srcW - bx0, Math.ceil(Math.max(sx0, sx1, sx2)) - bx0 + 4);
+    const bh = Math.min(srcH - by0, Math.ceil(Math.max(sy0, sy1, sy2)) - by0 + 4);
+    if (bw <= 0 || bh <= 0) continue;
+
     wctx.save();
     wctx.beginPath();
     wctx.moveTo(ex0, ey0);
@@ -582,7 +607,7 @@ export function renderDeformedMesh2D(targetCtx, imageCanvas, mesh, view = {}, pi
     wctx.closePath();
     wctx.clip();
     wctx.transform(a, b, c, d, e, f);
-    wctx.drawImage(bodySource, 0, 0);
+    wctx.drawImage(bodySource, bx0, by0, bw, bh, bx0, by0, bw, bh);
     wctx.restore();
   }
 
@@ -599,6 +624,18 @@ export function renderDeformedMesh2D(targetCtx, imageCanvas, mesh, view = {}, pi
       wctx.drawImage(wl.canvas, 0, 0);
       wctx.restore();
     }
+  }
+
+  if (cacheKey && flash <= 0.01 && mesh._frameCache) {
+    if (mesh._frameCache.size >= 56) {
+      const firstKey = mesh._frameCache.keys().next().value;
+      mesh._frameCache.delete(firstKey);
+    }
+    const snap = document.createElement('canvas');
+    snap.width = srcW;
+    snap.height = srcH;
+    snap.getContext('2d').drawImage(workCanvas, 0, 0);
+    mesh._frameCache.set(cacheKey, snap);
   }
 
   if (flash > 0.01) {

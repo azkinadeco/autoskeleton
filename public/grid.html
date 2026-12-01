@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto Skeleton — Grid Gerakan</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand brand-link" href="./index.html">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="5" r="2.5"/><line x1="12" y1="7.5" x2="12" y2="15"/><line x1="7" y1="10.5" x2="17" y2="10.5"/><line x1="12" y1="15" x2="8.5" y2="21"/><line x1="12" y1="15" x2="15.5" y2="21"/>
+          </svg>
+        </div>
+        <h1>Auto Skeleton</h1>
+      </a>
+
+      <nav class="mode-tabs" aria-label="Navigasi Utama">
+        <a class="tab-btn" href="./index.html">Characters</a>
+        <a class="tab-btn" href="./pivot.html">Pivot</a>
+        <a class="tab-btn" href="./animate.html">Animate</a>
+        <a class="tab-btn active" href="./grid.html" aria-current="page">Grid</a>
+        <a class="tab-btn" href="./video.html">Video → Sheet</a>
+        <a class="tab-btn" href="./ai.html">AI Cloud</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button class="btn btn-secondary" id="btnTogglePlay" type="button">Pause</button>
+        <a class="btn btn-primary" href="./animate.html">Buka Editor Animasi</a>
+      </div>
+    </header>
+
+    <main class="studio-grid full-stage">
+      <section class="viewport-wrap">
+        <div class="viewport-stage bg-dark">
+          <div id="multiGridView" class="multi-grid-view"></div>
+          <div class="viewport-hint" id="viewportHint">Memuat 12 preview gerakan...</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./src/pages/gridPage.js"></script>
+</body>
+</html>

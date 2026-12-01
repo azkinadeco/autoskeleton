@@ -10,163 +10,202 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-icon">🦴</div>
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="5" r="2.5"/>
+            <line x1="12" y1="7.5" x2="12" y2="15"/>
+            <line x1="7" y1="10.5" x2="17" y2="10.5"/>
+            <line x1="12" y1="15" x2="8.5" y2="21"/>
+            <line x1="12" y1="15" x2="15.5" y2="21"/>
+          </svg>
+        </div>
         <h1>Auto Skeleton</h1>
       </div>
 
-      <nav class="mode-tabs" role="tablist">
-        <button class="tab-btn active" data-mode="animate">Animasi</button>
-        <button class="tab-btn" data-mode="rig">Potong</button>
-        <button class="tab-btn" data-mode="multigrid">Semua Gerakan</button>
-        <button class="tab-btn" data-mode="playtest">Test Play</button>
-        <button class="tab-btn" data-mode="videosheet">Video → Sheet</button>
+      <nav class="mode-tabs" role="tablist" aria-label="Mode Studio">
+        <button class="tab-btn active" role="tab" aria-selected="true" data-mode="setup">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M12 7v8m-5-5h10m-5 5-3 6m3-6 3 6"/></svg>
+          <span>1. Karakter &amp; Pivot</span>
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-mode="animate">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          <span>2. Animasi &amp; Grid</span>
+        </button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-mode="videosheet">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16M2 12h20"/></svg>
+          <span>3. Video → Sheet</span>
+        </button>
       </nav>
 
       <div class="topbar-actions">
-        <select id="selPresetChar" title="Karakter contoh">
-          <option value="charlotte">Charlotte (Custom Attack)</option>
-          <option value="sven">Sven (depan)</option>
-          <option value="kali">Kali (depan)</option>
-          <option value="ymir">Ymir (boss)</option>
-          <option value="knight">Ksatria (samping)</option>
-          <option value="demo">Demo</option>
-        </select>
-        <label class="btn btn-secondary" for="fileInput">Upload</label>
-        <input type="file" id="fileInput" accept="image/png,image/webp,image/jpeg" hidden />
-        <button class="btn btn-secondary" id="btnOpenCloud" title="AutoSprite AI (online)">☁ AI <span class="credit-badge hidden" id="lblCredits"></span></button>
-        <button class="btn btn-primary" id="btnOpenExport">Export</button>
+        <button class="btn btn-ghost" id="btnOpenCloud" title="AutoSprite AI &amp; AI Gratis">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+          <span>AI</span>
+          <span class="credit-badge hidden" id="lblCredits"></span>
+        </button>
+        <button class="btn btn-primary" id="btnOpenExport">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Export</span>
+        </button>
       </div>
     </header>
 
-    <main class="studio-grid">
-      <!-- Left: Structure -->
-      <aside class="panel panel-left">
-        <section class="card">
-          <h3>Arah hadap</h3>
-          <div class="dir-grid" id="dirGrid">
-            <button class="dir-btn active" data-dir="front"><span>⬆️</span>Depan</button>
-            <button class="dir-btn" data-dir="side_right"><span>➡️</span>Kanan</button>
-            <button class="dir-btn" data-dir="side_left"><span>⬅️</span>Kiri</button>
-            <button class="dir-btn" data-dir="back"><span>⬇️</span>Belakang</button>
+    <main class="studio-grid" id="studioGrid">
+      <!-- Single Left Sidebar (Contextual per Tab) -->
+      <aside class="panel panel-left" id="panelLeft">
+        <!-- TAB 1: KARAKTER & PIVOT -->
+        <section class="card" data-tabs="setup">
+          <div class="card-head">
+            <h3>Galeri Aset</h3>
+            <label class="btn btn-primary btn-xs" for="fileInput" title="Upload satu atau banyak sprite PNG/WebP">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>Upload</span>
+            </label>
+            <input type="file" id="fileInput" accept="image/png,image/webp,image/jpeg" multiple hidden />
           </div>
-          <button class="btn btn-primary btn-block" id="btnSmartAutoPivot">🎯 Auto Pasang Pivot</button>
-          <div class="btn-row">
-            <button class="btn btn-ghost btn-sm" id="btnUndoRig" title="Undo (Ctrl+Z)">↩ Undo</button>
-            <button class="btn btn-ghost btn-sm" id="btnSaveRig">Simpan</button>
+
+          <div class="field-group" style="margin-bottom:8px">
+            <select id="selPresetChar" aria-label="Pilih preset bawaan">
+              <option value="charlotte">Charlotte (Attack)</option>
+              <option value="sven">Sven (Depan)</option>
+              <option value="kali">Kali (Depan)</option>
+              <option value="ymir">Ymir (Boss)</option>
+              <option value="knight">Ksatria (Samping)</option>
+              <option value="demo">Demo Humanoid</option>
+            </select>
+          </div>
+
+          <div class="asset-gallery" id="assetGalleryList" aria-label="Aset tersimpan di browser"></div>
+          <div class="dropzone" id="dropzone">Tarik 1 atau banyak sprite PNG/WebP ke sini</div>
+        </section>
+
+        <section class="card" data-tabs="setup">
+          <h3>Arah Hadap</h3>
+          <div class="dir-grid" id="dirGrid">
+            <button class="dir-btn active" data-dir="front" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg>
+              <span>Depan</span>
+            </button>
+            <button class="dir-btn" data-dir="side_right" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14m0 0-5-5m5 5-5 5"/></svg>
+              <span>Kanan</span>
+            </button>
+            <button class="dir-btn" data-dir="side_left" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5m0 0 5-5m-5 5 5 5"/></svg>
+              <span>Kiri</span>
+            </button>
+            <button class="dir-btn" data-dir="back" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14m0 0-5-5m5 5 5-5"/></svg>
+              <span>Belakang</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="card" data-tabs="setup">
+          <div class="card-head">
+            <h3>Pivot: <span id="lblSelectedPivot" class="accent-text">pilih pin</span></h3>
+          </div>
+          <button class="btn btn-primary btn-block" id="btnSmartAutoPivot" type="button">Auto Pasang Pivot</button>
+          <div class="btn-row" style="margin-bottom:8px">
+            <button class="btn btn-ghost btn-sm" id="btnUndoRig" type="button" title="Undo (Ctrl+Z)">Undo</button>
+            <button class="btn btn-ghost btn-sm" id="btnSaveRig" type="button">Simpan JSON</button>
             <label class="btn btn-ghost btn-sm" for="rigFileInput">Muat</label>
             <input type="file" id="rigFileInput" accept="application/json" hidden />
           </div>
-          <div class="dropzone" id="dropzone">Tarik gambar ke sini</div>
-        </section>
 
-        <section class="card">
-          <h3>Pivot: <span id="lblSelectedPivot" class="accent-text">pilih pin</span></h3>
-          <div class="nudge-pad">
-            <span></span>
-            <button class="btn btn-secondary btn-sm" id="btnNudgeUp" title="Atas">▲</button>
-            <span></span>
-            <button class="btn btn-secondary btn-sm" id="btnNudgeLeft" title="Kiri">◀</button>
-            <button class="btn btn-secondary btn-sm" id="btnNudgeDown" title="Bawah">▼</button>
-            <button class="btn btn-secondary btn-sm" id="btnNudgeRight" title="Kanan">▶</button>
-          </div>
-          <div class="slider-group">
-            <div class="slider-header"><span>Sudut sendi</span><span id="valCustomAngle">0°</span></div>
-            <input type="range" id="rngCustomAngle" min="-90" max="90" step="1" value="0" />
-          </div>
+          <label class="toggle-label"><input type="checkbox" id="chkAdvancedPivots" checked /><span>Semua 16 Pin (Pundak, Siku, Dengkul)</span></label>
           <label class="toggle-label"><input type="checkbox" id="chkMirror" /><span>Mirror kiri/kanan</span></label>
-          <label class="toggle-label"><input type="checkbox" id="chkLockCutMask" /><span>Kunci potongan</span></label>
-        </section>
 
-        <section class="card">
-          <h3>Bagian tubuh</h3>
-          <button class="btn btn-accent btn-block" id="btnToggleExplode">✂️ Pisahkan bagian</button>
-          <div class="slider-group">
-            <div class="slider-header"><span>Jarak pisah</span><span id="valExplode">0%</span></div>
-            <input type="range" id="rngExplode" min="0" max="100" value="0" />
-          </div>
-          <div class="btn-row">
-            <button class="btn btn-secondary btn-sm active" id="btnToolPivot">✋ Pivot</button>
-            <button class="btn btn-secondary btn-sm" id="btnToolBrush">🖌️ Kuas</button>
-          </div>
-          <div id="brushControls" class="hidden">
-            <div class="slider-group">
-              <div class="slider-header"><span>Ukuran kuas</span><span id="valBrushSize">10px</span></div>
-              <input type="range" id="rngBrushSize" min="3" max="28" value="10" />
+          <div class="nudge-row">
+            <div class="nudge-pad" aria-label="Geser pin terpilih">
+              <span></span>
+              <button class="btn btn-secondary btn-sm" id="btnNudgeUp" type="button" title="Geser atas" aria-label="Geser atas">▲</button>
+              <span></span>
+              <button class="btn btn-secondary btn-sm" id="btnNudgeLeft" type="button" title="Geser kiri" aria-label="Geser kiri">◀</button>
+              <button class="btn btn-secondary btn-sm" id="btnNudgeDown" type="button" title="Geser bawah" aria-label="Geser bawah">▼</button>
+              <button class="btn btn-secondary btn-sm" id="btnNudgeRight" type="button" title="Geser kanan" aria-label="Geser kanan">▶</button>
             </div>
-            <label class="toggle-label"><input type="checkbox" id="chkShowPartMask" /><span>Tampilkan warna area</span></label>
-          </div>
-          <div class="part-list" id="partList"></div>
-        </section>
-
-        <details class="card adv">
-          <summary>Lanjutan</summary>
-          <div class="field-group">
-            <label for="selRenderMode">Metode</label>
-            <select id="selRenderMode">
-              <option value="hybrid_mesh">Mesh halus (anti-patah)</option>
-              <option value="cutout_layers">Potongan layer</option>
-            </select>
-          </div>
-          <div class="field-group">
-            <label for="selTemplate">Template rig</label>
-            <select id="selTemplate">
-              <option value="auto_smart">Auto (scan siluet)</option>
-              <option value="front_aetheria">Depan — Hero Aetheria</option>
-              <option value="humanoid_front">Depan — Standar</option>
-              <option value="knight_34">Kanan 3/4 — Ksatria</option>
-              <option value="side_left_34">Kiri 3/4 — Hero</option>
-              <option value="back_rpg">Belakang — RPG</option>
-              <option value="creature_simple">Boss / Duduk / Monster</option>
-            </select>
+            <div class="slider-group" style="flex:1;margin-bottom:0">
+              <div class="slider-header"><span>Sudut sendi</span><span id="valCustomAngle">0°</span></div>
+              <input type="range" id="rngCustomAngle" min="-90" max="90" step="1" value="0" />
+            </div>
           </div>
         </section>
-      </aside>
 
-      <!-- Center -->
-      <section class="viewport-wrap">
-        <div class="viewport-stage bg-checker" id="viewportStage">
-          <canvas id="glCanvas" class="stage-canvas"></canvas>
-          <canvas id="overlayCanvas" class="stage-canvas"></canvas>
-          <canvas id="playBgCanvas" class="stage-canvas hidden"></canvas>
-          <div id="multiGridView" class="multi-grid-view hidden"></div>
-          <div id="videoSheetView" class="video-sheet-view hidden"></div>
-
-          <div class="viewport-hint" id="viewportHint">Tarik pin bulat untuk atur pivot</div>
-
-          <div class="backdrop-switcher" id="backdropSwitcher" title="Latar preview">
-            <button class="bg-swatch active" data-bg="bg-checker" style="background: repeating-conic-gradient(#1e293b 0% 25%, #0f172a 0% 50%) 50% / 10px 10px;" title="Transparan"></button>
-            <button class="bg-swatch" data-bg="bg-dark" style="background: #0f172a;" title="Gelap"></button>
-            <button class="bg-swatch" data-bg="bg-grass" style="background: linear-gradient(180deg,#1e3a5f 50%,#1e3f2e 50%);" title="Arena"></button>
-            <button class="bg-swatch" data-bg="bg-light" style="background: #e2e8f0;" title="Terang"></button>
+        <section class="card" data-tabs="setup">
+          <h3>Background</h3>
+          <label class="toggle-label"><input type="checkbox" id="chkRemoveBg" /><span>Hapus background otomatis</span></label>
+          <div class="slider-group" id="bgToleranceGroup" style="margin-top:6px;margin-bottom:0">
+            <div class="slider-header"><span>Toleransi warna</span><span id="valBgTol">30</span></div>
+            <input type="range" id="rngBgTol" min="5" max="95" value="30" />
           </div>
+        </section>
 
-          <div class="playtest-controls hidden" id="playtestControls">
-            <button class="btn btn-secondary btn-sm" data-play-action="attack">⚔️ J</button>
-            <button class="btn btn-secondary btn-sm" data-play-action="cast">✨ K</button>
-            <button class="btn btn-secondary btn-sm" data-play-action="dash">💨 L</button>
-            <button class="btn btn-secondary btn-sm" data-play-action="block">🛡️ B</button>
-            <button class="btn btn-secondary btn-sm" data-play-action="hurt">💥 H</button>
-            <button class="btn btn-secondary btn-sm" data-play-action="victory">🎉 V</button>
+        <section class="card" data-tabs="setup">
+          <details class="adv">
+            <summary>Pengaturan Lanjutan</summary>
+            <div class="field-group">
+              <label for="selPerfMode">Mode Performa</label>
+              <select id="selPerfMode">
+                <option value="fast" selected>Ringan (60 FPS + Cache)</option>
+                <option value="hd">HD Detail</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="selRenderMode">Metode Deformasi</label>
+              <select id="selRenderMode">
+                <option value="hybrid_mesh">Mesh halus (anti-patah)</option>
+                <option value="cutout_layers">Potongan 10 layer</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="selTemplate">Template Rig</label>
+              <select id="selTemplate">
+                <option value="auto_smart">Auto (scan siluet)</option>
+                <option value="front_aetheria">Depan — Hero Aetheria</option>
+                <option value="humanoid_front">Depan — Standar</option>
+                <option value="knight_34">Kanan 3/4 — Ksatria</option>
+                <option value="side_left_34">Kiri 3/4 — Hero</option>
+                <option value="back_rpg">Belakang — RPG</option>
+                <option value="creature_simple">Boss / Duduk / Monster</option>
+              </select>
+            </div>
+            <label class="toggle-label" style="margin-bottom:8px"><input type="checkbox" id="chkLockCutMask" /><span>Kunci potongan mask</span></label>
+
+            <button class="btn btn-secondary btn-block btn-sm" id="btnToggleExplode" type="button">Pisahkan 10 bagian</button>
+            <div class="slider-group">
+              <div class="slider-header"><span>Jarak pisah</span><span id="valExplode">0%</span></div>
+              <input type="range" id="rngExplode" min="0" max="100" value="0" />
+            </div>
+            <div class="btn-row" style="margin-bottom:6px">
+              <button class="btn btn-secondary btn-sm active" id="btnToolPivot" type="button">Alat Pivot</button>
+              <button class="btn btn-secondary btn-sm" id="btnToolBrush" type="button">Kuas Mask</button>
+            </div>
+            <div id="brushControls" class="hidden">
+              <div class="slider-group">
+                <div class="slider-header"><span>Ukuran kuas</span><span id="valBrushSize">10px</span></div>
+                <input type="range" id="rngBrushSize" min="3" max="28" value="10" />
+              </div>
+              <label class="toggle-label"><input type="checkbox" id="chkShowPartMask" /><span>Tampilkan warna area</span></label>
+            </div>
+            <div class="part-list" id="partList"></div>
+          </details>
+        </section>
+
+        <!-- TAB 2: ANIMASI & GRID -->
+        <section class="card hidden" data-tabs="animate">
+          <h3>Tampilan Stage</h3>
+          <div class="segmented" role="group" aria-label="Mode tampilan animasi">
+            <button class="seg-btn active" id="btnViewSingle" type="button">Single Preview</button>
+            <button class="seg-btn" id="btnViewGrid" type="button">Grid 12 Gerakan</button>
           </div>
-        </div>
+        </section>
 
-        <div class="frame-strip-bar" id="frameStripBar"></div>
-        <div class="timeline-bar" id="timelineBar">
-          <button class="btn btn-primary btn-sm" id="btnPlayPause">⏸ Pause</button>
-          <div class="timeline-scrubber">
-            <input type="range" id="rngTimeline" min="0" max="1000" value="0" />
-          </div>
-          <span class="timeline-info" id="lblFrameInfo">1 / 25</span>
-        </div>
-      </section>
-
-      <!-- Right: Animation -->
-      <aside class="panel panel-right">
-        <section class="card">
+        <section class="card hidden" data-tabs="animate">
           <h3>Custom Action Prompt</h3>
-          <div class="btn-row" style="margin-bottom:6px">
+          <div class="btn-row" style="margin-bottom:8px">
             <input type="text" id="inpCustomPrompt" value="bloody combo slash 25f" placeholder="cth: fire combo slash, ice cast..." />
-            <button class="btn btn-primary btn-sm" id="btnApplyPrompt" style="flex:0 0 auto">⚡ Buat</button>
+            <button class="btn btn-primary btn-sm" id="btnApplyPrompt" type="button" style="flex:0 0 auto">Buat</button>
           </div>
           <div class="field-group" style="margin-bottom:0">
             <label for="selSlashColor">Warna Efek Tebasan (VFX)</label>
@@ -181,13 +220,13 @@
           </div>
         </section>
 
-        <section class="card">
-          <h3>Gerakan</h3>
+        <section class="card hidden" data-tabs="animate">
+          <h3>Preset Gerakan</h3>
           <div class="anim-grid" id="animGrid"></div>
         </section>
 
-        <section class="card">
-          <h3>Pengaturan</h3>
+        <section class="card hidden" data-tabs="animate">
+          <h3>Pengaturan Animasi</h3>
           <div class="slider-group">
             <div class="slider-header"><span>Kecepatan</span><span id="valSpeed">1.00x</span></div>
             <input type="range" id="rngSpeed" min="0.2" max="2.5" step="0.05" value="1.0" />
@@ -206,39 +245,58 @@
           </div>
           <div class="chip-grid">
             <label class="toggle-label"><input type="checkbox" id="chkShowVfx" checked /><span>Efek Slash</span></label>
-            <label class="toggle-label"><input type="checkbox" id="chkOnionSkin" /><span>Onion skin</span></label>
-            <label class="toggle-label"><input type="checkbox" id="chkShowSkeleton" checked /><span>Pin pivot</span></label>
+            <label class="toggle-label"><input type="checkbox" id="chkShowSkeleton" /><span>Tampil Pin</span></label>
+            <label class="toggle-label"><input type="checkbox" id="chkFlipX" /><span>Flip X</span></label>
+            <label class="toggle-label"><input type="checkbox" id="chkPixelArt" /><span>Pixel Art</span></label>
+            <label class="toggle-label"><input type="checkbox" id="chkOnionSkin" /><span>Onion Skin</span></label>
             <label class="toggle-label"><input type="checkbox" id="chkShowHitboxes" /><span>Hitbox</span></label>
-            <label class="toggle-label"><input type="checkbox" id="chkFlipX" /><span>Flip</span></label>
-            <label class="toggle-label"><input type="checkbox" id="chkPixelArt" /><span>Pixel art</span></label>
-          </div>
-        </section>
-
-        <section class="card">
-          <h3>Background</h3>
-          <label class="toggle-label"><input type="checkbox" id="chkRemoveBg" /><span>Hapus otomatis</span></label>
-          <div class="slider-group" id="bgToleranceGroup" style="margin-top:8px">
-            <div class="slider-header"><span>Toleransi</span><span id="valBgTol">30</span></div>
-            <input type="range" id="rngBgTol" min="5" max="95" value="30" />
           </div>
         </section>
       </aside>
+
+      <!-- Center Stage -->
+      <section class="viewport-wrap">
+        <div class="viewport-stage bg-checker" id="viewportStage">
+          <canvas id="glCanvas" class="stage-canvas"></canvas>
+          <canvas id="overlayCanvas" class="stage-canvas"></canvas>
+          <div id="multiGridView" class="multi-grid-view hidden"></div>
+          <div id="videoSheetView" class="video-sheet-view hidden"></div>
+
+          <div class="viewport-hint" id="viewportHint">Tarik 6 pin utama langsung di karakter (pose diam saat edit pivot)</div>
+
+          <div class="backdrop-switcher" id="backdropSwitcher" role="group" aria-label="Latar preview">
+            <button class="bg-swatch active" type="button" data-bg="bg-checker" style="background: repeating-conic-gradient(#1f2433 0% 25%, #14171f 0% 50%) 50% / 10px 10px;" title="Transparan" aria-label="Latar transparan"></button>
+            <button class="bg-swatch" type="button" data-bg="bg-dark" style="background: #0d0f14;" title="Gelap" aria-label="Latar gelap"></button>
+            <button class="bg-swatch" type="button" data-bg="bg-grass" style="background: linear-gradient(180deg,#1d2d44 50%,#1b3a2d 50%);" title="Arena" aria-label="Latar arena"></button>
+            <button class="bg-swatch" type="button" data-bg="bg-light" style="background: #e5e7eb;" title="Terang" aria-label="Latar terang"></button>
+          </div>
+        </div>
+
+        <div class="frame-strip-bar hidden" id="frameStripBar"></div>
+        <div class="timeline-bar hidden" id="timelineBar">
+          <button class="btn btn-primary btn-sm" id="btnPlayPause" type="button">Pause</button>
+          <div class="timeline-scrubber">
+            <input type="range" id="rngTimeline" min="0" max="1000" value="0" aria-label="Timeline frame" />
+          </div>
+          <span class="timeline-info" id="lblFrameInfo">1 / 25</span>
+        </div>
+      </section>
     </main>
   </div>
 
   <!-- Export Modal -->
-  <div class="modal-backdrop hidden" id="exportModal">
+  <div class="modal-backdrop hidden" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h2>Export</h2>
-        <button class="btn-icon" id="btnCloseExport">✕</button>
+        <h2 id="exportModalTitle">Export Sprite Sheet</h2>
+        <button class="btn-icon" id="btnCloseExport" type="button" aria-label="Tutup">✕</button>
       </div>
 
       <div class="modal-body">
         <div class="field-row">
           <div class="field-group">
             <label for="inpCharName">Nama file</label>
-            <input type="text" id="inpCharName" value="aetheria_sven" />
+            <input type="text" id="inpCharName" value="bloody_charlotte" />
           </div>
           <div class="field-group">
             <label for="selDirectionMode">Arah</label>
@@ -296,7 +354,7 @@
           <summary>Kode integrasi</summary>
           <div class="export-preview-header" style="margin-top:8px">
             <span></span>
-            <button class="btn btn-secondary btn-sm" id="btnCopyCode">Copy</button>
+            <button class="btn btn-secondary btn-sm" id="btnCopyCode" type="button">Copy</button>
           </div>
           <pre id="preCodeSnippet" class="code-box"></pre>
         </details>
@@ -304,34 +362,37 @@
 
       <div class="modal-footer">
         <div class="footer-right">
-          <button class="btn btn-secondary" id="btnDownloadGif">🎞️ GIF</button>
-          <button class="btn btn-secondary" id="btnDownloadWebm">🎬 WebM</button>
+          <button class="btn btn-secondary" id="btnDownloadGif" type="button">GIF</button>
+          <button class="btn btn-secondary" id="btnDownloadWebm" type="button">WebM</button>
         </div>
         <div class="footer-right">
-          <button class="btn btn-secondary" id="btnDownloadJson">JSON</button>
-          <button class="btn btn-primary" id="btnDownloadPng">PNG Sheet</button>
+          <button class="btn btn-secondary" id="btnDownloadJson" type="button">JSON</button>
+          <button class="btn btn-primary" id="btnDownloadPng" type="button">PNG Sheet</button>
         </div>
       </div>
     </div>
   </div>
 
   <!-- AutoSprite Cloud Modal -->
-  <div class="modal-backdrop hidden" id="cloudModal">
+  <div class="modal-backdrop hidden" id="cloudModal" role="dialog" aria-modal="true" aria-labelledby="cloudModalTitle">
     <div class="modal-card">
-      <div class="modal-header"><h2>☁ AutoSprite AI</h2><button class="btn-icon" id="btnCloseCloud">✕</button></div>
+      <div class="modal-header">
+        <h2 id="cloudModalTitle">AutoSprite AI &amp; AI Gratis</h2>
+        <button class="btn-icon" id="btnCloseCloud" type="button" aria-label="Tutup">✕</button>
+      </div>
       <div class="modal-body cloud-body">
         <div class="cloud-step">
-          <h3>1. Akun</h3>
+          <h3>1. Akun AutoSprite</h3>
           <div class="btn-row">
             <input type="password" id="inpApiKey" placeholder="vspk_..." autocomplete="off" />
-            <button class="btn btn-secondary btn-sm" id="btnCheckCredits" style="flex:0 0 auto">Cek saldo</button>
+            <button class="btn btn-secondary btn-sm" id="btnCheckCredits" type="button" style="flex:0 0 auto">Cek saldo</button>
           </div>
           <div class="muted" id="lblCloudInfo">Key tersimpan hanya di browser ini.</div>
         </div>
         <div class="cloud-step">
           <h3>2. Karakter <span class="muted">(upload gratis)</span></h3>
           <label class="toggle-label"><input type="checkbox" id="chkHumanoid" checked /><span>Humanoid</span></label>
-          <button class="btn btn-primary btn-block" id="btnCloudUpload">Upload sprite aktif</button>
+          <button class="btn btn-primary btn-block" id="btnCloudUpload" type="button">Upload sprite aktif</button>
           <div class="muted" id="lblCloudChar"></div>
         </div>
         <div class="cloud-step">
@@ -343,15 +404,15 @@
               <select id="selTier"><option value="turbo">Turbo — 5/anim (hemat)</option><option value="pro">Pro — 15/anim</option><option value="max">Max — 35/anim</option></select></div>
           </div>
           <div class="estimate" id="lblEstimate"></div>
-          <button class="btn btn-accent btn-block" id="btnCloudGenerate" disabled>Generate</button>
+          <button class="btn btn-primary btn-block" id="btnCloudGenerate" type="button" disabled>Generate</button>
           <div class="cloud-links" id="cloudLinks"></div>
           <pre class="code-box" id="cloudLog"></pre>
         </div>
         <div class="cloud-step">
-          <h3>4. AI Gratis & Lokal <span class="muted">(0 kredit AutoSprite)</span></h3>
+          <h3>4. AI Gratis &amp; Lokal <span class="muted">(0 kredit AutoSprite)</span></h3>
           <div class="btn-row" style="margin-bottom:6px">
-            <button class="btn btn-secondary btn-sm" id="btnFreeCheckComfy">🔌 Cek ComfyUI Lokal (8188)</button>
-            <button class="btn btn-secondary btn-sm" id="btnFreeGotoVideo">🎬 Buka Video → Sheet</button>
+            <button class="btn btn-secondary btn-sm" id="btnFreeCheckComfy" type="button">Cek ComfyUI Lokal (8188)</button>
+            <button class="btn btn-secondary btn-sm" id="btnFreeGotoVideo" type="button">Buka Video → Sheet</button>
           </div>
           <div class="cloud-links">
             <a href="https://huggingface.co/spaces/Wan-AI/Wan2.1" target="_blank" rel="noopener">Wan 2.1 I2V (Gratis)</a>
@@ -360,7 +421,6 @@
           </div>
           <div class="muted" id="lblFreeAiStatus">Generate video gratis di atas, lalu drop ke tab Video → Sheet untuk jadi Sprite Sheet otomatis.</div>
         </div>
-        <div class="muted tips">💡 Hemat: pakai Turbo, pilih animasi seperlunya, test dulu di editor offline (gratis). Upload karakter tidak memakai kredit.</div>
       </div>
     </div>
   </div>

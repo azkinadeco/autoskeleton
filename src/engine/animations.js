@@ -63,16 +63,21 @@ export function evaluateAnimation(animId, t, skeleton, params = {}) {
   const SQ = params.squash ?? 1.0;
   const h = skeleton?.bounds?.height || 204;
   const viewDir = skeleton?.viewDirection || (skeleton?.templateId === 'knight_34' ? 'side_right' : 'front');
+  const isCreature = skeleton?.characterType === 'creature' || skeleton?.templateId === 'creature_simple';
 
   let pose;
-  const weaponSide = findWeaponSide(skeleton);
-  if ((animId === 'attack' || animId === 'combo') && weaponSide) {
+  const weaponSide = !isCreature ? findWeaponSide(skeleton) : null;
+  if (isCreature) {
+    pose = evaluateCreatureAnimation(animId, t, h, I, SQ, skeleton, params.slashColor);
+  } else if ((animId === 'attack' || animId === 'combo') && weaponSide) {
     pose = evaluateWeaponAttack(t, h, I, SQ, skeleton, weaponSide, animId === 'combo', params.slashColor);
   } else if ((viewDir === 'front' || viewDir === 'back') && skeleton?.templateId !== 'knight_34') {
     pose = evaluateFrontOrBackAnimation(animId === 'combo' ? 'attack' : animId, t, h, I, SQ, viewDir === 'back');
+    applyProfileAdaptation(pose, skeleton);
   } else {
     const dir = viewDir === 'side_left' ? -1 : 1;
     pose = evaluateSideAnimation(animId === 'combo' ? 'attack' : animId, t, h, I, SQ, dir);
+    applyProfileAdaptation(pose, skeleton);
   }
 
   if (params.slashColor && pose.slash) {
@@ -84,6 +89,135 @@ export function evaluateAnimation(animId, t, skeleton, params = {}) {
     pose.sway = { phase: (t % 1) * TAU, amp: amp * I, windX: 0, windY: 0 };
   }
   return pose;
+}
+
+/**
+ * Automatically adapts humanoid limb rotations to the actual image silhouette profile:
+ * - Robes / skirts / closed legs (!hasLegSplit): dampens leg swing so dresses/coats never tear.
+ * - Big-headed chibi (headRatio > 0.39): dampens neck/shoulder rotation so big heads never clip.
+ */
+function applyProfileAdaptation(pose, skeleton) {
+  const prof = skeleton?.profile;
+  if (!prof || !pose?.rotations) return;
+  const r = pose.rotations;
+  if (prof.hasLegSplit === false) {
+    for (const k of ['hip_l', 'hip_r', 'knee_l', 'knee_r', 'foot_l', 'foot_r']) {
+      if (r[k]) r[k] *= 0.38;
+    }
+  }
+  if (prof.headRatio > 0.39) {
+    if (r.neck) r.neck *= 0.55;
+    if (r.head) r.head *= 0.55;
+    if (r.shoulder_l) r.shoulder_l *= 0.72;
+    if (r.shoulder_r) r.shoulder_r *= 0.72;
+  }
+}
+
+/**
+ * Whole-Body Organic Creature / Non-Humanoid / Boss / Object Animator:
+ * Works cleanly on ANY image shape (monsters, slimes, dragons, sitting poses, vehicles, items)
+ * using coherent squash-and-stretch, floating/hopping, spine wave, and lunge without tearing limbs.
+ */
+function evaluateCreatureAnimation(animId, t, h, I, SQ, skeleton, slashColor = null) {
+  const p = t % 1;
+  const a = p * TAU;
+  const sin = Math.sin(a);
+  const cos = Math.cos(a);
+  const sin2 = Math.sin(a * 2);
+
+  if (animId === 'walk' || animId === 'run') {
+    const fast = animId === 'run' ? 1.35 : 1.0;
+    const bounce = Math.abs(Math.sin(a));
+    const sx = 1 + (0.045 - bounce * 0.085) * SQ * fast;
+    const sy = 1 + (bounce * 0.095 - 0.04) * SQ * fast;
+    return {
+      rootOffset: { x: sin * h * 0.022 * I * fast, y: -bounce * h * 0.065 * I * fast },
+      rootScale: { x: sx, y: sy },
+      rotations: {
+        hip: sin * 0.06 * I * fast,
+        chest: sin * 0.05 * I,
+        neck: -sin * 0.04 * I,
+        shoulder_r: -sin * 0.10 * I,
+        shoulder_l: sin * 0.10 * I,
+        hip_l: sin * 0.12 * I,
+        hip_r: -sin * 0.12 * I,
+      },
+    };
+  }
+
+  if (animId === 'attack' || animId === 'combo' || animId === 'gather') {
+    let lunge = 0, strike = 0;
+    if (p < 0.28) {
+      lunge = -easeInOut(p / 0.28);
+    } else if (p < 0.54) {
+      const k = easeInOut((p - 0.28) / 0.26);
+      lunge = -1 + k * 2.15;
+      strike = Math.sin(k * Math.PI);
+    } else {
+      lunge = 1.15 * (1 - easeInOut((p - 0.54) / 0.46));
+    }
+    return {
+      rootOffset: { x: lunge * h * 0.045 * I, y: -Math.max(0, lunge) * h * 0.05 * I },
+      rootScale: { x: 1 + lunge * 0.06 * SQ, y: 1 - lunge * 0.045 * SQ },
+      rotations: {
+        hip: lunge * 0.11 * I,
+        chest: lunge * 0.09 * I,
+        neck: lunge * 0.06 * I,
+        shoulder_r: -lunge * 0.18 * I,
+        shoulder_l: lunge * 0.18 * I,
+      },
+      slash: strike > 0.05 ? {
+        side: 'r',
+        progress: clamp01((p - 0.28) / 0.28),
+        power: strike,
+        comboHit: 1,
+        startAngle: -1.1,
+        endAngle: 0.75,
+        radiusScale: 1.05,
+        color: slashColor || '#ff3b78',
+      } : null,
+      flash: strike > 0.65 ? (strike - 0.65) * 0.7 : 0,
+    };
+  }
+
+  if (animId === 'jump') {
+    const air = Math.sin(p * Math.PI);
+    return {
+      rootOffset: { x: 0, y: -air * h * 0.14 * I },
+      rootScale: { x: 1 - air * 0.06 * SQ, y: 1 + air * 0.08 * SQ },
+      rotations: {
+        hip: sin * 0.04 * I,
+        shoulder_r: -air * 0.16 * I,
+        shoulder_l: air * 0.16 * I,
+      },
+    };
+  }
+
+  if (animId === 'hurt' || animId === 'death') {
+    const recoil = Math.sin(p * Math.PI);
+    return {
+      rootOffset: { x: -recoil * h * 0.05 * I, y: recoil * h * 0.02 * I },
+      rootScale: { x: 1 + recoil * 0.07 * SQ, y: 1 - recoil * 0.07 * SQ },
+      rotations: { hip: -recoil * 0.14 * I, chest: -recoil * 0.10 * I },
+      flash: recoil > 0.5 ? (recoil - 0.5) * 0.8 : 0,
+    };
+  }
+
+  // Default: Idle / Cast / Block / Victory / Dash (smooth organic breathing & floating wave)
+  const floatAmp = animId === 'cast' ? 1.6 : 1.0;
+  return {
+    rootOffset: { x: sin * h * 0.008 * I, y: -sin * h * 0.024 * I * floatAmp },
+    rootScale: { x: 1 - sin * 0.024 * SQ, y: 1 + sin * 0.028 * SQ },
+    rotations: {
+      hip: cos * 0.025 * I,
+      chest: sin * 0.03 * I,
+      neck: -cos * 0.025 * I,
+      shoulder_r: -sin * 0.06 * I * floatAmp,
+      shoulder_l: sin * 0.06 * I * floatAmp,
+      hip_l: sin2 * 0.03 * I,
+      hip_r: -sin2 * 0.03 * I,
+    },
+  };
 }
 
 function findWeaponSide(skeleton) {
@@ -113,9 +247,12 @@ function evaluateWeaponAttack(t, h, I, SQ, skeleton, side, isCombo = false, slas
   let bind = Math.atan2(tip.y - hand.y, tip.x - hand.x);
   if (sg < 0) bind = Math.PI - bind;
   const norm = (a) => ((a % TAU) + TAU) % TAU;
-  const windRot = norm((252 * Math.PI) / 180 - bind);
-  let endRot = norm((38 * Math.PI) / 180 - bind);
-  if (endRot <= windRot + 0.5) endRot += TAU;
+  const bindDeg = ((bind * 180) / Math.PI + 360) % 360;
+  // Use Charlotte's exact 252°->38° arc when blade points down-left (95°..195°); otherwise use safe relative swing!
+  const isDownLeftBlade = bindDeg >= 95 && bindDeg <= 195;
+  const windRot = isDownLeftBlade ? norm((252 * Math.PI) / 180 - bind) : -0.78;
+  let endRot = isDownLeftBlade ? norm((38 * Math.PI) / 180 - bind) : 1.12;
+  if (isDownLeftBlade && endRot <= windRot + 0.5) endRot += TAU;
 
   let rot = 0, wind = 0, strike = 0, billow = 0;
   let slashSpec = null;

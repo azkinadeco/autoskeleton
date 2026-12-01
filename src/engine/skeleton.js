@@ -181,13 +181,13 @@ export const RIG_TEMPLATES = {
   },
 };
 
-export function autoDetectSkeleton(canvas, templateId = 'auto_smart', viewDirection = 'front') {
+export function autoDetectSkeleton(canvas, templateId = 'auto_smart', viewDirection = 'front', characterType = 'auto') {
   const w = canvas.width;
   const h = canvas.height;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const data = ctx.getImageData(0, 0, w, h).data;
 
-  let minX = w, maxX = 0, minY = h, maxY = 0, found = false;
+  let minX = w, maxX = 0, minY = h, maxY = 0, found = false, opaqueCount = 0;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       if (data[(y * w + x) * 4 + 3] > 24) {
@@ -196,6 +196,7 @@ export function autoDetectSkeleton(canvas, templateId = 'auto_smart', viewDirect
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
         found = true;
+        opaqueCount++;
       }
     }
   }
@@ -222,9 +223,12 @@ export function autoDetectSkeleton(canvas, templateId = 'auto_smart', viewDirect
       y: minY + jt.ny * bh,
     }));
     const byId = Object.fromEntries(joints.map((j) => [j.id, j]));
+    const isCreature = characterType === 'creature' || templateId === 'creature_simple';
     return {
       templateId,
       viewDirection: template.defaultView || viewDirection,
+      characterType: isCreature ? 'creature' : 'humanoid',
+      profile: { aspect: bh / bw, fillRatio: opaqueCount / Math.max(1, bw * bh), hasLegSplit: !isCreature, headRatio: 0.34, armSpread: 1.4 },
       centerX: byId.hip ? byId.hip.x : minX + bw * 0.5,
       bounds: { minX, minY, maxX, maxY, width: bw, height: bh },
       joints,
@@ -327,13 +331,16 @@ export function autoDetectSkeleton(canvas, templateId = 'auto_smart', viewDirect
 
   const seamSearchL = Math.max(minX + 4, Math.floor(coreCenterX - coreW * 0.24));
   const seamSearchR = Math.min(maxX - 4, Math.ceil(coreCenterX + coreW * 0.24));
+  let bestSplitTransparentRows = 0;
   for (let x = seamSearchL; x <= seamSearchR; x++) {
     let seamScore = 0;
+    let transRows = 0;
     for (let y = legScanTop; y <= legScanBot; y++) {
       const idx = (y * w + x) * 4;
       const a = data[idx + 3];
       if (a <= 28) {
         seamScore += 0;
+        transRows++;
       } else {
         const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
         seamScore += 45 + lum;
@@ -343,8 +350,11 @@ export function autoDetectSkeleton(canvas, templateId = 'auto_smart', viewDirect
     if (seamScore + distBias < minSeamOpacity) {
       minSeamOpacity = seamScore + distBias;
       bestSplitX = x;
+      bestSplitTransparentRows = transRows;
     }
   }
+  const legScanHeight = Math.max(1, legScanBot - legScanTop);
+  const hasLegSplit = bestSplitTransparentRows >= legScanHeight * 0.18;
 
   const hipY = Math.round(neckY + (maxY - neckY) * 0.40);
   const chestY = Math.round(neckY + (hipY - neckY) * 0.38);
@@ -456,11 +466,24 @@ export function autoDetectSkeleton(canvas, templateId = 'auto_smart', viewDirect
     foot_r:     { x: footRX,  y: footRY },
   };
 
-  // Props: long weapons (sword/staff) get their own bone; big shields drive the arm pivots.
-  const props = detectProps(data, w, h, { minX, maxX, minY, maxY, bw, bh }, {
-    coreCenterX, coreW, neckY,
-    shR: computedCoords.shoulder_r, shL: computedCoords.shoulder_l,
-  });
+  const aspect = bh / Math.max(1, bw);
+  const fillRatio = opaqueCount / Math.max(1, bw * bh);
+  const headRatio = (neckY - minY) / Math.max(1, bh);
+  const armSpread = bw / Math.max(1, coreW);
+  const resolvedType =
+    characterType === 'creature' || characterType === 'humanoid'
+      ? characterType
+      : (!hasLegSplit && fillRatio > 0.64 && aspect < 1.12)
+        ? 'creature'
+        : 'humanoid';
+
+  // Props: long weapons (sword/staff) get their own bone only in humanoid mode when elongated
+  const props = resolvedType === 'creature'
+    ? {}
+    : detectProps(data, w, h, { minX, maxX, minY, maxY, bw, bh }, {
+        coreCenterX, coreW, neckY,
+        shR: computedCoords.shoulder_r, shL: computedCoords.shoulder_l,
+      });
   const extraJoints = [];
   for (const side of ['r', 'l']) {
     const p = props[side];
@@ -497,6 +520,8 @@ export function autoDetectSkeleton(canvas, templateId = 'auto_smart', viewDirect
   return {
     templateId,
     viewDirection,
+    characterType: resolvedType,
+    profile: { aspect, fillRatio, hasLegSplit, headRatio, armSpread },
     centerX: hipX,
     props,
     legSplitX: bestSplitX,
@@ -537,8 +562,8 @@ function detectProps(data, w, h, B, C) {
       // ---- Big compact prop on the side (shield)
       const hand = { x: sx / cnt, y: sy / cnt };
       out[side] = { kind: 'shield', hand, elbow: { x: (sh.x + hand.x) / 2, y: (sh.y + hand.y) / 2 } };
-    } else if (far > bh * 0.52) {
-      // ---- Long weapon: tip = farthest pixel; grip sits near the shoulder on the tip->shoulder line
+    } else if (far > bh * 0.54 && area / Math.max(1, boxArea) < 0.42) {
+      // ---- Long elongated weapon (prevents wide skirts/capes/wings from being mistaken for a sword!)
       const tip = { x: fx, y: fy };
       const hand = { x: tip.x + (sh.x - tip.x) * 0.84, y: tip.y + (sh.y - tip.y) * 0.84 };
       const len = Math.hypot(tip.x - hand.x, tip.y - hand.y) || 1;

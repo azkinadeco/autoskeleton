@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const PORT = process.env.PORT || 4173;
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(__dirname, '..', 'public');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -19,17 +19,51 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-// Proxy ke AutoSprite API agar tidak kena CORS. API key diteruskan dari header browser, tidak disimpan.
-function proxyAutoSprite(req, res) {
-  const target = new URL('https://www.autosprite.io/api/v1' + req.url.slice('/api/as'.length));
-  const headers = { ...req.headers, host: target.host };
-  delete headers.origin; delete headers.referer;
+function pipeRemote(targetUrl, req, res, extraHeaders = {}) {
+  const target = new URL(targetUrl);
+  const headers = { ...req.headers, host: target.host, ...extraHeaders };
+  delete headers.origin;
+  delete headers.referer;
   const up = https.request(target, { method: req.method, headers }, (r) => {
-    res.writeHead(r.statusCode, r.headers);
+    if ((r.statusCode === 301 || r.statusCode === 302) && r.headers.location && req.method === 'GET') {
+      return pipeRemote(r.headers.location, req, res, extraHeaders);
+    }
+    res.writeHead(r.statusCode || 502, r.headers);
     r.pipe(res);
   });
-  up.on('error', (e) => { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); });
+  up.on('error', (e) => {
+    res.writeHead(502, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message }));
+  });
   req.pipe(up);
+}
+
+function proxyAutoSprite(req, res) {
+  const urlObj = new URL(req.url, 'http://localhost');
+  const subPath = urlObj.pathname.slice('/api/as'.length);
+
+  if (subPath === '/_status') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ hasServerKey: Boolean(process.env.AUTOSPRITE_API_KEY) }));
+    return;
+  }
+
+  if (subPath === '/_fetch') {
+    const targetUrl = urlObj.searchParams.get('url') || '';
+    if (!/^https:\/\/[a-z0-9.-]+/i.test(targetUrl)) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid URL' }));
+      return;
+    }
+    return pipeRemote(targetUrl, req, res);
+  }
+
+  const target = 'https://www.autosprite.io/api/v1' + subPath + (urlObj.search || '');
+  const extraHeaders = {};
+  if (!req.headers['x-api-key'] && process.env.AUTOSPRITE_API_KEY) {
+    extraHeaders['x-api-key'] = process.env.AUTOSPRITE_API_KEY;
+  }
+  pipeRemote(target, req, res, extraHeaders);
 }
 
 const server = http.createServer((req, res) => {
@@ -61,7 +95,7 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`\n  Auto Skeleton Studio berjalan offline di:`);
+  console.log(`\n  Auto Skeleton Studio berjalan di:`);
   console.log(`  http://127.0.0.1:${PORT}\n`);
   console.log(`  Tekan Ctrl+C untuk berhenti.\n`);
 });

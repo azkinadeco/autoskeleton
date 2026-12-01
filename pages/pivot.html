@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto Skeleton — Fix Pivot</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand brand-link" href="./index.html">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="5" r="2.5"/><line x1="12" y1="7.5" x2="12" y2="15"/><line x1="7" y1="10.5" x2="17" y2="10.5"/><line x1="12" y1="15" x2="8.5" y2="21"/><line x1="12" y1="15" x2="15.5" y2="21"/>
+          </svg>
+        </div>
+        <h1>Auto Skeleton</h1>
+      </a>
+
+      <nav class="mode-tabs" aria-label="Langkah Kerja">
+        <a class="tab-btn" href="./index.html">1. Characters</a>
+        <a class="tab-btn" href="./animate.html">2. Animate</a>
+        <a class="tab-btn" href="./export.html">3. Export</a>
+        <a class="tab-btn active" href="./pivot.html" aria-current="page">Fix Pivot</a>
+        <a class="tab-btn" href="./ai.html">AI &amp; Video</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <a class="btn btn-primary" href="./animate.html">Selesai &amp; Animate →</a>
+      </div>
+    </header>
+
+    <main class="studio-grid">
+      <aside class="panel panel-left">
+        <section class="card">
+          <div class="card-head">
+            <h3 id="lblCharTitle">Karakter</h3>
+            <a class="btn btn-ghost btn-xs" href="./index.html">Ganti</a>
+          </div>
+          <div class="dir-grid" id="dirGrid" aria-label="Arah hadap karakter">
+            <button class="dir-btn active" data-dir="front" type="button"><span>↑</span>Depan</button>
+            <button class="dir-btn" data-dir="side_right" type="button"><span>→</span>Kanan</button>
+            <button class="dir-btn" data-dir="side_left" type="button"><span>←</span>Kiri</button>
+            <button class="dir-btn" data-dir="back" type="button"><span>↓</span>Belakang</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h3>Pin: <span id="lblSelectedPivot" class="accent-text">pilih pin</span></h3>
+            <span class="muted" id="lblPivotCount">16 pin</span>
+          </div>
+
+          <div class="btn-row" style="margin-bottom:10px">
+            <button class="btn btn-primary btn-sm" id="btnSmartAutoPivot" type="button">Auto Pivot</button>
+            <button class="btn btn-secondary btn-sm" id="btnUndoRig" type="button" title="Undo (Ctrl+Z)">Undo</button>
+          </div>
+
+          <div class="chip-grid" style="margin-bottom:10px">
+            <label class="toggle-label"><input type="checkbox" id="chkMirror" /><span>Mirror Kiri/Kanan</span></label>
+            <label class="toggle-label"><input type="checkbox" id="chkAllLabels" /><span>Semua Label</span></label>
+          </div>
+
+          <div class="joint-list" id="jointList" aria-label="Daftar semua titik pivot"></div>
+        </section>
+
+        <section class="card">
+          <details class="adv">
+            <summary>Background &amp; File JSON</summary>
+            <label class="toggle-label"><input type="checkbox" id="chkRemoveBg" /><span>Hapus background otomatis</span></label>
+            <div class="slider-group" id="bgToleranceGroup" style="margin-top:6px">
+              <div class="slider-header"><span>Toleransi warna</span><span id="valBgTol">30</span></div>
+              <input type="range" id="rngBgTol" min="5" max="95" value="30" />
+            </div>
+            <div class="slider-group">
+              <div class="slider-header"><span>Zoom Stage</span><span id="valZoom">115%</span></div>
+              <input type="range" id="rngZoom" min="0.5" max="2.4" step="0.05" value="1.15" />
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-secondary btn-sm" id="btnSaveRig" type="button">Simpan JSON</button>
+              <label class="btn btn-secondary btn-sm" for="rigFileInput">Muat JSON</label>
+              <input type="file" id="rigFileInput" accept="application/json" hidden />
+            </div>
+          </details>
+        </section>
+      </aside>
+
+      <section class="viewport-wrap">
+        <div class="viewport-stage bg-studio" id="viewportStage">
+          <canvas id="glCanvas" class="stage-canvas"></canvas>
+          <canvas id="overlayCanvas" class="stage-canvas"></canvas>
+
+          <div class="viewport-hint" id="viewportHint" aria-live="polite">Tarik pin langsung di karakter atau tekan tombol Panah Keyboard (←↑↓→)</div>
+
+          <div class="backdrop-switcher" id="backdropSwitcher" role="group" aria-label="Latar preview">
+            <button class="bg-swatch active" type="button" data-bg="bg-studio" style="background: radial-gradient(circle, #222638 0%, #0b0c12 100%);" aria-label="Latar studio"></button>
+            <button class="bg-swatch" type="button" data-bg="bg-checker" style="background: repeating-conic-gradient(#1f2433 0% 25%, #14171f 0% 50%) 50% / 10px 10px;" aria-label="Latar transparan"></button>
+            <button class="bg-swatch" type="button" data-bg="bg-grass" style="background: linear-gradient(180deg,#1d2d44 50%,#1b3a2d 50%);" aria-label="Latar arena"></button>
+            <button class="bg-swatch" type="button" data-bg="bg-light" style="background: #e8ecf2;" aria-label="Latar terang"></button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./src/pages/pivotPage.js"></script>
+</body>
+</html>
