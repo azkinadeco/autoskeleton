@@ -68,7 +68,7 @@ export async function importVideo(char, spec, videoBlob) {
 }
 
 /** FREE path without video: a picture with several poses made in any image AI app. */
-export async function importPoses(char, spec, imageBlob) {
+export async function importPoses(char, spec, imageBlob, { wait = false } = {}) {
   const a = newAnimation(char, spec);
   a.source = 'poses';
   a.model = 'poses';
@@ -76,6 +76,12 @@ export async function importPoses(char, spec, imageBlob) {
   a.settings = { ...a.settings, fps: 8, segMode: 'auto', segCols: 4, segRows: 1, excluded: [], pingpong: false, hold: 1, holes: true };
   a.status = 'processing';
   await db.putAnimation(a);
+  if (wait) {
+    await run(a.id);
+    const done = await db.getAnimation(a.id);
+    if (done.status !== 'ready') throw new Error(done.error || 'Gagal memproses gambar pose.');
+    return done;
+  }
   run(a.id);
   return a;
 }

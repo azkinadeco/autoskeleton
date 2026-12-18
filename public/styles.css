@@ -293,3 +293,8 @@ details[open] summary { margin-bottom: 12px; }
 .pose-thumb.off { border-color: var(--err); opacity: .35; filter: grayscale(1); }
 input.num { width: 100%; }
 .warn-text { color: var(--warn); }
+.dropzone:not(.quick-drop) { min-height: 190px; }
+.quick-drop { min-height: 0; padding: 18px; border-color: rgba(52, 211, 153, .45); background: rgba(52, 211, 153, .05); gap: 10px; }
+.quick-drop:hover, .quick-drop.over { border-color: var(--ok); background: rgba(52, 211, 153, .1); }
+.dropzone .quick-badge { background: var(--ok); color: #06281c; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 99px; letter-spacing: .04em; }
+.quick-target { max-width: 360px; font-size: 12px; padding: 6px 10px; }

@@ -2,7 +2,8 @@ import { h, toast, confirmDialog } from '../ui/dom.js';
 import * as db from '../core/db.js';
 import { hasKey } from '../core/providers.js';
 import { openSettings } from './settings.js';
-import { openPrepare, openCreateFromText } from './newChar.js';
+import { openPrepare, openCreateFromText, quickFromPoseSheet } from './newChar.js';
+import { modal } from '../ui/dom.js';
 
 const SAMPLES = [
   { file: 'charlotte.png', name: 'Bloody Charlotte' },
@@ -36,6 +37,36 @@ export async function renderLibrary(root) {
   };
   document.addEventListener('paste', onPaste);
 
+  // ---- QUICK PATH: drop a pose sheet (e.g. from Gemini) -> animation editor in one step
+  const existingChars = await db.listCharacters();
+  const target = h('select', { class: 'quick-target', 'aria-label': 'Simpan ke karakter', onclick: (e) => e.stopPropagation() },
+    h('option', { value: '' }, '➕ Karakter baru (otomatis dari pose pertama)'),
+    existingChars.map((c) => h('option', { value: c.id }, `Tambahkan ke: ${c.name}`)));
+  const quickIn = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
+  const runQuick = async (f) => {
+    if (!f || !f.type.startsWith('image/')) return toast('File harus gambar PNG/JPG/WebP.', 'error');
+    const m = modal('Membuat animasi…');
+    const st = h('p', { class: 'row gap' }, h('span', { class: 'spinner' }), h('span', {}, 'Membaca gambar…'));
+    m.body.append(st, h('p', { class: 'hint' }, 'Semua diproses offline di browser — tidak ada yang di-upload.'));
+    try {
+      const { char, anim } = await quickFromPoseSheet(f, { charId: target.value || null, onStatus: (t) => { st.lastChild.textContent = t; } });
+      m.close();
+      toast(`${anim.meta.count} pose → animasi "${anim.name}" siap.`, 'ok');
+      location.hash = `#/c/${char.id}/a/${anim.id}`;
+    } catch (e) { m.close(); toast(e.message, 'error', 7000); }
+  };
+  quickIn.addEventListener('change', () => { runQuick(quickIn.files[0]); quickIn.value = ''; });
+  const quickDrop = h('div', {
+    class: 'dropzone quick-drop', role: 'button', tabindex: 0, onclick: () => quickIn.click(),
+    onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); quickIn.click(); } },
+  },
+    h('div', { class: 'row gap center' }, h('span', { class: 'quick-badge' }, '⚡ CEPAT'), h('strong', {}, 'Sudah punya sprite pose dari Gemini?')),
+    h('span', {}, 'Drop gambar pose di sini, langsung jadi animasi HD dan terbuka di editor'),
+    target, quickIn);
+  quickDrop.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); quickDrop.classList.add('over'); });
+  quickDrop.addEventListener('dragleave', () => quickDrop.classList.remove('over'));
+  quickDrop.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); quickDrop.classList.remove('over'); runQuick(e.dataTransfer.files[0]); });
+
   const keyBanner = hasKey() ? null : h('div', { class: 'callout warn row gap wrap' },
     h('span', { class: 'grow' }, h('strong', {}, 'Mode gratis aktif. '), 'Buat animasi dari gambar pose hasil Gemini/ChatGPT (gratis) atau animasi instan offline. API key fal.ai hanya perlu untuk mode Video AI (kualitas tertinggi).'),
     h('button', { class: 'btn btn-sm btn-primary', onclick: () => openSettings(() => location.reload()) }, 'Pasang API key'));
@@ -49,7 +80,7 @@ export async function renderLibrary(root) {
   }, h('img', { src: `./assets/samples/${s.file}`, alt: s.name, loading: 'lazy' }), h('span', {}, s.name))));
 
   const grid = h('div', { class: 'char-grid' });
-  const chars = await db.listCharacters();
+  const chars = existingChars;
   const anims = await db.listAnimations();
   for (const c of chars) {
     const url = URL.createObjectURL(c.imageBlob);
@@ -80,7 +111,7 @@ export async function renderLibrary(root) {
           step('1', 'Upload', 'gambar / teks'),
           step('2', 'Pilih aksi', '40+ preset & custom'),
           step('3', 'Export', 'PNG · JSON · GIF · ZIP'))),
-      h('div', { class: 'hero-drop' }, drop,
+      h('div', { class: 'hero-drop' }, drop, quickDrop,
         h('div', { class: 'row gap wrap center' },
           h('button', { class: 'btn', onclick: openCreateFromText }, '✨ Buat dari teks'),
           h('a', { class: 'btn', href: '#/guide' }, 'Cara kerja')),

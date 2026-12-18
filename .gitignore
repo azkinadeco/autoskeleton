@@ -2,3 +2,4 @@
 node_modules/
 tools/out.png
 *.log
+tools/server.log
