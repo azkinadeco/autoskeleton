@@ -212,3 +212,37 @@ export function drawBoxes(src, keyedOrNull, boxes, excluded = []) {
   });
   return c;
 }
+
+/**
+ * Several pose images (parts of one animation, e.g. Gemini "part 1/2/3") -> ONE tall image, in order.
+ * Each part is scaled so its poses have the same height as the largest part (an AI may return the parts
+ * at different resolutions), centred, on the first image's background colour, with gaps between parts.
+ */
+export function stitchPoseImages(canvases, { tolerance = 0.5 } = {}) {
+  if (canvases.length === 1) return canvases[0];
+  const heights = canvases.map((c) => {
+    const boxes = detectPoses(keySheet(c, { tolerance }), {});
+    if (!boxes.length) return 0;
+    const hs = boxes.map((b) => b.h).sort((a, b) => a - b);
+    return hs[hs.length >> 1];
+  });
+  const ref = Math.max(...heights);
+  const scaled = canvases.map((c, i) => {
+    const k = heights[i] ? ref / heights[i] : 1;
+    if (Math.abs(k - 1) < 0.03) return c;
+    const t = canvas(Math.round(c.width * k), Math.round(c.height * k));
+    const g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, t.width, t.height);
+    return t;
+  });
+  const first = scaled[0].getContext('2d', { willReadFrequently: true }).getImageData(0, 0, 4, 4).data;
+  const bg = `rgb(${first[0]},${first[1]},${first[2]})`;
+  const gap = Math.round(ref * 0.15);
+  const W = Math.max(...scaled.map((c) => c.width));
+  const H = scaled.reduce((s, c) => s + c.height, 0) + gap * (scaled.length - 1);
+  const out = canvas(W, H);
+  const g = out.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  let y = 0;
+  for (const c of scaled) { g.drawImage(c, Math.round((W - c.width) / 2), y); y += c.height + gap; }
+  return out;
+}

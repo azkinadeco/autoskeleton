@@ -42,9 +42,10 @@ export async function renderLibrary(root) {
   const target = h('select', { class: 'quick-target', 'aria-label': 'Simpan ke karakter', onclick: (e) => e.stopPropagation() },
     h('option', { value: '' }, '➕ Karakter baru (otomatis dari pose pertama)'),
     existingChars.map((c) => h('option', { value: c.id }, `Tambahkan ke: ${c.name}`)));
-  const quickIn = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
-  const runQuick = async (f) => {
-    if (!f || !f.type.startsWith('image/')) return toast('File harus gambar PNG/JPG/WebP.', 'error');
+  const quickIn = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true, hidden: true });
+  const runQuick = async (fl) => {
+    const f = [...(fl || [])].filter((x) => x && x.type.startsWith('image/'));
+    if (!f.length) return toast('File harus gambar PNG/JPG/WebP.', 'error');
     const m = modal('Membuat animasi…');
     const st = h('p', { class: 'row gap' }, h('span', { class: 'spinner' }), h('span', {}, 'Membaca gambar…'));
     m.body.append(st, h('p', { class: 'hint' }, 'Semua diproses offline di browser — tidak ada yang di-upload.'));
@@ -55,17 +56,17 @@ export async function renderLibrary(root) {
       location.hash = `#/c/${char.id}/a/${anim.id}`;
     } catch (e) { m.close(); toast(e.message, 'error', 7000); }
   };
-  quickIn.addEventListener('change', () => { runQuick(quickIn.files[0]); quickIn.value = ''; });
+  quickIn.addEventListener('change', () => { runQuick(quickIn.files); quickIn.value = ''; });
   const quickDrop = h('div', {
     class: 'dropzone quick-drop', role: 'button', tabindex: 0, onclick: () => quickIn.click(),
     onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); quickIn.click(); } },
   },
     h('div', { class: 'row gap center' }, h('span', { class: 'quick-badge' }, '⚡ CEPAT'), h('strong', {}, 'Sudah punya sprite pose dari Gemini?')),
-    h('span', {}, 'Drop gambar pose di sini, langsung jadi animasi HD dan terbuka di editor'),
+    h('span', {}, 'Drop gambar pose di sini (bisa beberapa gambar/bagian sekaligus), langsung jadi animasi HD dan terbuka di editor'),
     target, quickIn);
   quickDrop.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); quickDrop.classList.add('over'); });
   quickDrop.addEventListener('dragleave', () => quickDrop.classList.remove('over'));
-  quickDrop.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); quickDrop.classList.remove('over'); runQuick(e.dataTransfer.files[0]); });
+  quickDrop.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); quickDrop.classList.remove('over'); runQuick(e.dataTransfer.files); });
 
   const keyBanner = hasKey() ? null : h('div', { class: 'callout warn row gap wrap' },
     h('span', { class: 'grow' }, h('strong', {}, 'Mode gratis aktif. '), 'Buat animasi dari gambar pose hasil Gemini/ChatGPT (gratis) atau animasi instan offline. API key fal.ai hanya perlu untuk mode Video AI (kualitas tertinggi).'),

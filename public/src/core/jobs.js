@@ -6,7 +6,7 @@ import { currentModel, getSettings, falSubmit, falWait, findMediaUrl, fetchBlob 
 import { NEGATIVE_PROMPT } from './actions.js';
 import { openSource, analyse, autoTrimRange, findLoopEnd } from '../pipeline/video.js';
 import { DEFAULT_SETTINGS, extractFrames, composeSheet } from '../pipeline/sheet.js';
-import { keySheet, detectPoses, alignPoses, sequence } from '../pipeline/poses.js';
+import { keySheet, detectPoses, alignPoses, sequence, stitchPoseImages } from '../pipeline/poses.js';
 import { renderProcedural, PROCEDURAL_MAP } from '../pipeline/procedural.js';
 import { blobToCanvas, blobToDataUrl, canvasToBlob } from '../pipeline/image.js';
 
@@ -72,7 +72,11 @@ export async function importPoses(char, spec, imageBlob, { wait = false } = {}) 
   const a = newAnimation(char, spec);
   a.source = 'poses';
   a.model = 'poses';
-  a.sourceBlob = imageBlob;
+  // several images = parts of one animation (in order) -> stitched into one source image
+  const blobs = Array.isArray(imageBlob) ? imageBlob : [imageBlob];
+  a.sourceBlob = blobs.length === 1 ? blobs[0]
+    : await canvasToBlob(stitchPoseImages(await Promise.all(blobs.map((b) => blobToCanvas(b, 4096)))));
+  a.partCount = blobs.length;
   a.settings = { ...a.settings, fps: 8, segMode: 'auto', segCols: 4, segRows: 1, excluded: [], pingpong: false, hold: 1, holes: true };
   a.status = 'processing';
   await db.putAnimation(a);
@@ -191,7 +195,7 @@ export async function processAnimation(anim, onStatus = () => {}) {
 export async function renderFrames(anim, st, onStatus = () => {}) {
   if (anim.source === 'poses') {
     onStatus('Mendeteksi pose…');
-    const keyed = keySheet(await blobToCanvas(anim.sourceBlob, 4096), { tolerance: st.tolerance, holes: st.holes });
+    const keyed = keySheet(await blobToCanvas(anim.sourceBlob, 16384), { tolerance: st.tolerance, holes: st.holes });
     const boxes = detectPoses(keyed, { mode: st.segMode, cols: st.segCols, rows: st.segRows });
     if (!boxes.length) throw new Error('Tidak ada pose terdeteksi. Cek background gambar atau turunkan Toleransi BG.');
     anim.poseCount = boxes.length;

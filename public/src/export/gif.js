@@ -34,6 +34,30 @@ function medianCut(pixels, maxColors) {
   });
 }
 
+/** Lloyd (k-means) refinement of a palette on the sample set: median-cut boxes -> real colour clusters. */
+function refine(pal, samples, iters = 4) {
+  const n = samples.length / 3, K = pal.length;
+  const P = pal.map((c) => c.slice());
+  const lut = new Int16Array(1 << 15);
+  for (let it = 0; it < iters; it++) {
+    lut.fill(-1);
+    const sum = new Float64Array(K * 3), cnt = new Uint32Array(K);
+    for (let i = 0; i < n; i++) {
+      const r = samples[i * 3], g = samples[i * 3 + 1], b = samples[i * 3 + 2];
+      const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+      let best = lut[key];
+      if (best < 0) {
+        let bd = Infinity;
+        for (let k = 0; k < K; k++) { const q = P[k]; const d = (q[0] - r) ** 2 * 2 + (q[1] - g) ** 2 * 4 + (q[2] - b) ** 2 * 3; if (d < bd) { bd = d; best = k; } }
+        lut[key] = best;
+      }
+      sum[best * 3] += r; sum[best * 3 + 1] += g; sum[best * 3 + 2] += b; cnt[best]++;
+    }
+    for (let k = 0; k < K; k++) if (cnt[k]) P[k] = [Math.round(sum[k * 3] / cnt[k]), Math.round(sum[k * 3 + 1] / cnt[k]), Math.round(sum[k * 3 + 2] / cnt[k])];
+  }
+  return P;
+}
+
 function lzw(indices, minCode) {
   const out = [];
   let cur = 0, curBits = 0;
@@ -88,7 +112,7 @@ const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), pa
  *               pixels are blended onto this colour (GIF has 1-bit alpha), smoothest on that background
  *   dither      0..1 Floyd–Steinberg strength (removes colour banding on gradients)
  *   onProgress  (0..1)
- * One palette for the whole animation (no colour shimmer between frames), 255 colours + transparency.
+ * Per-frame 255-colour palettes (median cut + k-means), + transparency.
  * Returns Uint8Array (GIF bytes).
  */
 export function encodeGifBytes(frames, { fps = 12, background = null, matte = null, dither = 0.85, onProgress = () => {} } = {}) {
@@ -115,23 +139,24 @@ export function encodeGifBytes(frames, { fps = 12, background = null, matte = nu
     return { rgb, solid };
   });
 
-  // 2) one global palette (median cut over a sample of every frame)
-  const total = flat.reduce((s, f) => s + N, 0);
-  const step = Math.max(1, Math.floor(total / 300000));
-  const samples = [];
-  let k = 0;
-  for (const f of flat) for (let p = 0; p < N; p++, k++) {
-    if (k % step || !f.solid[p]) continue;
-    samples.push(f.rgb[p * 3], f.rgb[p * 3 + 1], f.rgb[p * 3 + 2]);
-  }
-  if (!samples.length) samples.push(0, 0, 0);
+  // 2) a palette per frame (local colour table): every frame gets its own best 255 colours, so saturated
+  //    details (eyes, blush, effects) are not squeezed out by colours of other frames; refined with k-means
   const ncol = bg ? 256 : 255;
-  const pal = medianCut(Uint8Array.from(samples), ncol);
-  while (pal.length < 256) pal.push([0, 0, 0]);
   const TRANSP = 255;
+  const palettes = flat.map((f) => {
+    const step = Math.max(1, Math.floor(N / 120000));
+    const sm = [];
+    for (let p = 0; p < N; p += step) if (f.solid[p]) sm.push(f.rgb[p * 3], f.rgb[p * 3 + 1], f.rgb[p * 3 + 2]);
+    if (!sm.length) sm.push(0, 0, 0);
+    const samples = Uint8Array.from(sm);
+    const pal = refine(medianCut(samples, ncol), samples);
+    while (pal.length < 256) pal.push([0, 0, 0]);
+    return pal;
+  });
+  let pal = palettes[0];
 
-  // nearest-colour lookup, cached on a 6-bit-per-channel grid
-  const lut = new Int16Array(1 << 18).fill(-1);
+  // nearest-colour lookup, cached on a 6-bit-per-channel grid (reset per frame)
+  const lut = new Int16Array(1 << 18);
   const nearest = (r, g, b) => {
     const key = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2);
     let v = lut[key];
@@ -149,13 +174,15 @@ export function encodeGifBytes(frames, { fps = 12, background = null, matte = nu
 
   const out = new Bytes(Math.min(64 << 20, N * frames.length / 2 + 4096));
   out.str('GIF89a'); out.u16(w); out.u16(h);
-  out.push(0xf7, 0, 0); // global colour table, 256 entries
+  out.push(0xf7, 0, 0); // global colour table (= first frame's), 256 entries
   for (const q of pal) out.push(q[0], q[1], q[2]);
   out.push(0x21, 0xff, 0x0b); out.str('NETSCAPE2.0'); out.push(3, 1, 0, 0, 0); // loop forever
 
   const delay = Math.max(2, Math.round(100 / fps));
   const err = new Float32Array((w + 2) * 3 * 2); // two rows of diffusion error
   flat.forEach((f, fi) => {
+    pal = palettes[fi];
+    lut.fill(-1);
     const idx = new Uint8Array(N).fill(TRANSP);
     err.fill(0);
     const W3 = (w + 2) * 3;
@@ -185,7 +212,9 @@ export function encodeGifBytes(frames, { fps = 12, background = null, matte = nu
     }
     // graphic control: disposal 2 (restore to background), transparency flag
     out.push(0x21, 0xf9, 4, bg ? 0x08 : 0x09); out.u16(delay); out.push(bg ? 0 : TRANSP, 0);
-    out.push(0x2c); out.u16(0); out.u16(0); out.u16(w); out.u16(h); out.push(0);
+    out.push(0x2c); out.u16(0); out.u16(0); out.u16(w); out.u16(h);
+    out.push(0x87); // local colour table (this frame's palette), 256 entries
+    for (const q of pal) out.push(q[0], q[1], q[2]);
     out.push(8);
     const data = lzw(idx, 8);
     for (let i = 0; i < data.length; i += 255) {

@@ -4,6 +4,7 @@
 import { sliceSheet, relayout } from '../pipeline/sheet.js';
 import { canvasToBlob, canvas } from '../pipeline/image.js';
 import { encodeGifAsync } from './gif.js';
+import { encodeApng, encodeWebpAnim } from './anim.js';
 
 const pad = (i) => String(i).padStart(3, '0');
 
@@ -77,19 +78,10 @@ Construct/RPG Maker/lainnya: pakai PNG grid, ukuran sel ${fs}x${fs}.
 `;
 }
 
-/**
- * Sheet -> animated GIF.
- * opts: background (null = transparent | '#rrggbb'), matte (edge colour for transparent GIFs),
- *       dither (0..1), scale (upscale factor, smooth), onProgress.
- */
-export async function sheetToGif(sheet, meta, fps, opts = {}) {
-  if (typeof opts === 'string' || opts === null) opts = { background: opts };
-  const { scale = 1, ...enc } = opts;
-  const cells = sliceSheet(sheet, meta);
+/** Sheet -> frame canvases at `scale` (smooth upscale in 2x steps), optionally flattened onto a colour. */
+function sheetFrames(sheet, meta, scale = 1, background = null) {
   const S = Math.round(meta.frameSize * scale);
-  const frames = cells.map((c) => {
-    if (S === c.width) return c.getContext('2d').getImageData(0, 0, c.width, c.height);
-    // smooth upscale in 2x steps (crisper than one big bilinear jump)
+  return sliceSheet(sheet, meta).map((c) => {
     let src = c;
     while (src.width < S) {
       const n = Math.min(S, src.width * 2);
@@ -98,9 +90,30 @@ export async function sheetToGif(sheet, meta, fps, opts = {}) {
       g.drawImage(src, 0, 0, n, n);
       src = t;
     }
-    return src.getContext('2d').getImageData(0, 0, S, S);
+    if (background) {
+      const t = canvas(S, S), g = t.getContext('2d', { willReadFrequently: true });
+      g.fillStyle = background; g.fillRect(0, 0, S, S); g.drawImage(src, 0, 0);
+      src = t;
+    }
+    return src;
   });
-  return encodeGifAsync(frames, { fps, ...enc });
+}
+
+/**
+ * Sheet -> animated GIF (256 colours/frame, 1-bit alpha — most compatible).
+ * opts: background (null = transparent | '#rrggbb'), matte, dither (0..1), scale, onProgress.
+ */
+export async function sheetToGif(sheet, meta, fps, opts = {}) {
+  if (typeof opts === 'string' || opts === null) opts = { background: opts };
+  const { scale = 1, ...enc } = opts;
+  const frames = sheetFrames(sheet, meta, scale).map((c) => c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height));
+  return encodeGifAsync(frames, { fps, dither: 0.6, ...enc });
+}
+
+/** Sheet -> APNG (lossless, full colour + soft alpha) or animated WebP. format: 'apng' | 'webp'. */
+export async function sheetToAnimated(sheet, meta, fps, { format = 'apng', scale = 1, background = null, quality = 1, onProgress } = {}) {
+  const frames = sheetFrames(sheet, meta, scale, background);
+  return format === 'webp' ? encodeWebpAnim(frames, { fps, quality, onProgress }) : encodeApng(frames, { fps, onProgress });
 }
 
 /** All files for one animation (used by the per-animation ZIP and the character "Download All"). */

@@ -4,7 +4,7 @@ import { h, modal, toast, slider, toggle } from '../ui/dom.js';
 import * as db from '../core/db.js';
 import * as jobs from '../core/jobs.js';
 import { ACTIONS } from '../core/actions.js';
-import { keySheet, detectPoses } from '../pipeline/poses.js';
+import { keySheet, detectPoses, stitchPoseImages } from '../pipeline/poses.js';
 import { hasKey, aiRemoveBackground, aiCreateCharacter } from '../core/providers.js';
 import {
   canvas, blobToCanvas, canvasToBlob, blobToDataUrl, hasTransparentBorder, removeBackgroundLocal, trimCanvas,
@@ -132,7 +132,7 @@ export { KEY_COLORS };
 /** Guess the action from a file name like "axe sprite attack.jpeg" -> Attack. */
 export function guessAction(filename) {
   const f = String(filename || '').toLowerCase();
-  const alias = { serang: 'attack', attack: 'attack', slash: 'attack', idle: 'idle', diam: 'idle', walk: 'walk', jalan: 'walk', run: 'run', lari: 'run', jump: 'jump', lompat: 'jump', cast: 'cast', skill: 'cast', magic: 'cast', hurt: 'hurt', hit: 'hurt', death: 'death', mati: 'death', die: 'death', block: 'block', dash: 'dash', victory: 'victory', menang: 'victory', kick: 'kick', punch: 'punch' };
+  const alias = { bazooka: 'bazooka', bazoka: 'bazooka', rocket: 'bazooka', roket: 'bazooka', shotgun: 'shotgun_blast', sniper: 'sniper_shot', rifle: 'rifle_burst', senapan: 'rifle_burst', pistol: 'pistol_shot', crossbow: 'crossbow', bow: 'bow_shot', panah: 'bow_shot', fireball: 'staff_fireball', staff: 'staff_fireball', lightning: 'staff_lightning', petir: 'staff_lightning', ki: 'ki_blast', reload: 'gun_reload', shoot: 'shoot', tembak: 'shoot', serang: 'attack', attack: 'attack', slash: 'attack', idle: 'idle', diam: 'idle', walk: 'walk', jalan: 'walk', run: 'run', lari: 'run', jump: 'jump', lompat: 'jump', cast: 'cast', skill: 'cast', magic: 'cast', hurt: 'hurt', hit: 'hurt', death: 'death', mati: 'death', die: 'death', block: 'block', dash: 'dash', victory: 'victory', menang: 'victory', kick: 'kick', punch: 'punch' };
   for (const [k, id] of Object.entries(alias)) if (f.includes(k)) return ACTIONS.find((a) => a.id === id);
   return null;
 }
@@ -141,9 +141,11 @@ export function guessAction(filename) {
  * QUICK PATH: a pose sheet made in Gemini/ChatGPT -> character (from the first pose, unless an existing
  * character is given) -> animation in HD -> returns { char, anim }. All offline.
  */
-export async function quickFromPoseSheet(file, { charId = null, onStatus = () => {} } = {}) {
-  onStatus('Mendeteksi pose…');
-  const src = await blobToCanvas(file, 4096);
+export async function quickFromPoseSheet(fileOrFiles, { charId = null, onStatus = () => {} } = {}) {
+  const list = (Array.isArray(fileOrFiles) ? fileOrFiles : [fileOrFiles]).slice().sort((a, b) => a.lastModified - b.lastModified);
+  const file = list[0];
+  onStatus(list.length > 1 ? `Menggabungkan ${list.length} gambar…` : 'Mendeteksi pose…');
+  const src = list.length > 1 ? stitchPoseImages(await Promise.all(list.map((f) => blobToCanvas(f, 4096)))) : await blobToCanvas(file, 4096);
   const keyed = keySheet(src, {});
   const boxes = detectPoses(keyed, {});
   if (!boxes.length) throw new Error('Tidak ada pose terdeteksi. Pastikan background gambar polos (hijau/putih).');
@@ -155,7 +157,7 @@ export async function quickFromPoseSheet(file, { charId = null, onStatus = () =>
     const first = canvas(b.w, b.h);
     first.getContext('2d').drawImage(keyed, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
     const act = guessAction(base);
-    const name = (act ? base.replace(new RegExp(act.id, 'i'), '') : base).replace(/sprite|sheet|gemini|generated|image|[_-]+/gi, ' ').replace(/\s+/g, ' ').trim();
+    const name = (act ? base.replace(new RegExp(act.id, 'i'), '') : base).replace(/sprite|sheet|gemini|generated|image|chatgpt|copilot|dall-?e|[_-]+/gi, ' ').replace(/\b(?=\w*\d)\w{6,}\b/g, ' ').replace(/\s+/g, ' ').trim();
     char = await saveCharacter(name ? (name[0].toUpperCase() + name.slice(1)).slice(0, 30) : 'Karakter', first, 'poses');
   }
   onStatus(`Menyusun ${boxes.length} pose jadi animasi…`);
@@ -163,6 +165,6 @@ export async function quickFromPoseSheet(file, { charId = null, onStatus = () =>
   const anim = await jobs.importPoses(char, {
     kind: act ? act.id : 'custom', name: act ? act.name : 'Animasi', loop: act ? act.loop : false, prompt: '',
     settings: { frameSize: 0, expected: 0 },
-  }, file, { wait: true });
+  }, list.length > 1 ? await canvasToBlob(src) : file, { wait: true });
   return { char, anim };
 }

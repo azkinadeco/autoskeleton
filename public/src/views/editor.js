@@ -8,7 +8,8 @@ import { keySheet, detectPoses, drawBoxes } from '../pipeline/poses.js';
 import { PROCEDURAL_MAP } from '../pipeline/procedural.js';
 import { openSource, analyse, autoTrimRange, findLoopEnd } from '../pipeline/video.js';
 import { relayout, sliceSheet, QUALITY } from '../pipeline/sheet.js';
-import { atlasJson, godotTres, sheetToGif, animationFiles } from '../export/formats.js';
+import { atlasJson, godotTres, sheetToGif, sheetToAnimated, animationFiles } from '../export/formats.js';
+import { canEncodeWebp } from '../export/anim.js';
 import { makeZip } from '../export/zip.js';
 import { openSettings } from './settings.js';
 
@@ -121,7 +122,7 @@ export async function renderEditor(root, charId, animId) {
     let srcCanvas = null, keyedCache = { key: '', c: null }, boxes = [];
     const refresh = async () => {
       try {
-        if (!srcCanvas) srcCanvas = await blobToCanvas(anim.sourceBlob, 4096);
+        if (!srcCanvas) srcCanvas = await blobToCanvas(anim.sourceBlob, 16384);
         const ck = `${st.tolerance}|${st.holes}`;
         if (keyedCache.key !== ck) keyedCache = { key: ck, c: keySheet(srcCanvas, { tolerance: st.tolerance, holes: st.holes }) };
         boxes = detectPoses(keyedCache.c, { mode: st.segMode, cols: st.segCols, rows: st.segRows, expected: st.expected || 0 });
@@ -244,7 +245,7 @@ export async function renderEditor(root, charId, animId) {
     h('button', { class: 'btn', onclick: () => downloadBlob(anim.sheetBlob, `${name()}.png`) }, 'PNG sheet'),
     h('button', { class: 'btn', onclick: () => exp(async () => downloadBlob(await canvasToBlob(relayout(sheetBitmap, anim.meta, 'strip').sheet), `${name()}_strip${anim.meta.count}.png`)) }, 'PNG strip'),
     h('button', { class: 'btn', onclick: () => downloadBlob(new Blob([JSON.stringify(atlasJson(name(), anim.meta, { fps: st.fps, loop: anim.loop, image: name() + '.png' }), null, 2)], { type: 'application/json' }), `${name()}.json`) }, 'JSON atlas'),
-    h('button', { class: 'btn', onclick: () => openGifDialog() }, 'GIF HD'),
+    h('button', { class: 'btn', onclick: () => openGifDialog() }, 'GIF / WebP HD'),
     h('button', { class: 'btn', onclick: () => downloadBlob(new Blob([godotTres(name(), anim.meta, { fps: st.fps, loop: anim.loop, image: name() + '.png' })], { type: 'text/plain' }), `${name()}.tres`) }, 'Godot .tres'),
     anim.videoBlob && h('button', { class: 'btn', onclick: () => downloadBlob(anim.videoBlob, `${name()}_source.${anim.videoBlob.type.includes('webm') ? 'webm' : anim.videoBlob.type.includes('gif') ? 'gif' : 'mp4'}`) }, 'Video sumber'),
   );
@@ -252,8 +253,8 @@ export async function renderEditor(root, charId, animId) {
   // ---------------------------------------------------------------- GIF export (HD, rendered from the original file)
   let hdCache = null; // { key, sheet, meta }
   function openGifDialog() {
-    const g = { res: 'hd', scale: 1, bg: 'none', color: '#ffffff', matte: '', dither: true };
-    const m = modal('Download GIF', { wide: false });
+    const g = { fmt: canEncodeWebp() ? 'webp' : 'apng', res: 'hd', scale: 1, bg: 'none', color: '#ffffff', matte: '', dither: true };
+    const m = modal('Download animasi (GIF / WebP / APNG)', { wide: false });
     const MAX_SIDE = 2048, MAX_PIXELS = 90e6; // keeps the browser from running out of memory
     const status = h('span', { class: 'muted small' }, '');
     const bar = h('div', { class: 'gif-bar' }, h('i'));
@@ -263,25 +264,35 @@ export async function renderEditor(root, charId, animId) {
       segmented({ options: [{ value: '', label: 'Otomatis' }, { value: '#1a1a1a', label: 'Halus di latar gelap' }, { value: '#f4f4f4', label: 'Halus di latar terang' }], value: g.matte, onChange: (v) => { g.matte = v; } }),
       h('span', { class: 'hint' }, 'GIF tidak punya transparansi halus. Kalau tahu GIF akan dipasang di latar gelap/terang, pilih itu agar tepinya paling halus.'));
     const go = h('button', { class: 'btn btn-primary' }, '⬇ Buat & unduh GIF');
+    const ditherRow = h('div', { class: 'opt' }, toggle({ label: 'Dithering (gradasi halus, tanpa belang)', checked: g.dither, onChange: (v) => { g.dither = v; } }));
+    const fmtHint = h('span', { class: 'hint' }, '');
+    const FMT = {
+      webp: { label: 'WebP HD', ext: 'webp', hint: 'Kualitas sama dengan PNG per frame (lossless), warna penuh, tepi transparan halus. Didukung Chrome, Edge, Safari, Firefox, Telegram, WhatsApp, Discord.' },
+      apng: { label: 'APNG HD', ext: 'png', hint: 'Lossless: tiap frame identik dengan PNG-nya. Diputar di semua browser & Telegram/Discord; sebagian aplikasi Windows hanya menampilkan frame pertama.' },
+      gif: { label: 'GIF', ext: 'gif', hint: 'Paling kompatibel, tapi format GIF dibatasi 256 warna & tepi transparan kasar — tidak akan setajam PNG. Pakai WebP/APNG untuk HD.' },
+    };
+    const syncFmt = () => { fmtHint.textContent = FMT[g.fmt].hint; matteRow.hidden = g.fmt !== 'gif' || g.bg !== 'none'; ditherRow.hidden = g.fmt !== 'gif'; go.textContent = `⬇ Buat & unduh ${FMT[g.fmt].label}`; };
     const sizeHint = h('span', { class: 'hint' }, '');
     const updHint = () => {
       const base = g.res === 'hd' ? (st.frameSize ? 'asli' : `${anim.meta.frameSize}px`) : `${anim.meta.frameSize}px`;
       sizeHint.textContent = `Ukuran per frame: ${base}${g.scale > 1 ? ` × ${g.scale}` : ''}. Perbesar tidak menambah detail, tapi membuat GIF tetap halus saat ditampilkan besar.`;
     };
     m.body.append(
+      h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Format'),
+        segmented({ options: ['webp', 'apng', 'gif'].filter((f) => f !== 'webp' || canEncodeWebp()).map((f) => ({ value: f, label: FMT[f].label })), value: g.fmt, onChange: (v) => { g.fmt = v; syncFmt(); } }), fmtHint),
       h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Resolusi'),
         segmented({ options: [{ value: 'hd', label: 'HD Maks · dari file asli' }, { value: 'preview', label: `Sesuai pratinjau · ${anim.meta.frameSize}px` }], value: g.res, onChange: (v) => { g.res = v; updHint(); } })),
       h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Perbesar'),
         segmented({ options: [1, 2, 3, 4].map((v) => ({ value: v, label: v + '×' })), value: g.scale, onChange: (v) => { g.scale = +v; updHint(); } }), sizeHint),
       h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Latar'),
         h('div', { class: 'row gap' },
-          segmented({ options: [{ value: 'none', label: 'Transparan' }, { value: '#ffffff', label: 'Putih' }, { value: '#000000', label: 'Hitam' }, { value: 'custom', label: 'Warna…' }], value: g.bg, onChange: (v) => { g.bg = v; matteRow.hidden = v !== 'none'; colorIn.hidden = v !== 'custom'; } }),
+          segmented({ options: [{ value: 'none', label: 'Transparan' }, { value: '#ffffff', label: 'Putih' }, { value: '#000000', label: 'Hitam' }, { value: 'custom', label: 'Warna…' }], value: g.bg, onChange: (v) => { g.bg = v; colorIn.hidden = v !== 'custom'; syncFmt(); } }),
           colorIn)),
       matteRow,
-      h('div', { class: 'opt' }, toggle({ label: 'Dithering (gradasi halus, tanpa belang)', checked: g.dither, onChange: (v) => { g.dither = v; } })),
+      ditherRow,
       h('div', { class: 'stack', style: { gap: '6px' } }, bar, status),
       h('div', { class: 'row gap', style: { justifyContent: 'flex-end' } }, go));
-    colorIn.hidden = true; updHint();
+    colorIn.hidden = true; updHint(); syncFmt();
     go.onclick = async () => {
       go.disabled = true;
       try {
@@ -299,11 +310,14 @@ export async function renderEditor(root, charId, animId) {
         while (scale > 1 && (meta.frameSize * scale > MAX_SIDE || (meta.frameSize * scale) ** 2 * meta.count > MAX_PIXELS)) scale--;
         if (scale < g.scale) toast(`Perbesar diturunkan ke ${scale}× agar browser tidak kehabisan memori.`, 'info');
         const px = Math.round(meta.frameSize * scale);
-        setP(0.1, `Encoding GIF ${px}×${px}px · ${meta.count} frame…`);
+        setP(0.1, `Membuat ${FMT[g.fmt].label} ${px}×${px}px · ${meta.count} frame…`);
         const bg = g.bg === 'none' ? null : g.bg === 'custom' ? g.color : g.bg;
-        const blob = await sheetToGif(sheet, meta, st.fps, { background: bg, matte: g.matte || null, dither: g.dither ? 0.85 : 0, scale, onProgress: (p) => setP(0.1 + p * 0.9) });
+        const onProgress = (p) => setP(0.1 + p * 0.9);
+        const blob = g.fmt === 'gif'
+          ? await sheetToGif(sheet, meta, st.fps, { background: bg, matte: g.matte || null, dither: g.dither ? 0.6 : 0, scale, onProgress })
+          : await sheetToAnimated(sheet, meta, st.fps, { format: g.fmt, background: bg, scale, quality: 1, onProgress });
         setP(1, `Selesai · ${px}×${px}px · ${(blob.size / 1048576).toFixed(1)} MB`);
-        downloadBlob(blob, `${name()}${g.res === 'hd' ? '_HD' : ''}_${px}px.gif`);
+        downloadBlob(blob, `${name()}${g.res === 'hd' ? '_HD' : ''}_${px}px.${FMT[g.fmt].ext}`);
       } catch (e) { console.error(e); toast(e.message, 'error'); status.textContent = 'Gagal: ' + e.message; }
       go.disabled = false;
     };

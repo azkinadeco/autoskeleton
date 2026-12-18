@@ -300,3 +300,10 @@ input.num { width: 100%; }
 .quick-target { max-width: 360px; font-size: 12px; padding: 6px 10px; }
 .gif-bar { height: 6px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; }
 .gif-bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.part-prompts { gap: 10px; margin-top: 10px; }
+.part-prompt { display: flex; flex-direction: column; gap: 6px; }
+.part-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin: 8px 0; }
+.part-slot { min-height: 130px; padding: 10px; gap: 4px; }
+.part-slot img { max-width: 100%; max-height: 80px; object-fit: contain; border-radius: 6px; }
+.part-slot.filled { border-style: solid; border-color: var(--ok); }
+.part-plus { font-size: 26px; line-height: 1; color: var(--muted); }

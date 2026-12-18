@@ -1,7 +1,7 @@
 import { h, clear, toast, modal, confirmDialog, downloadBlob, slug, segmented, slider } from '../ui/dom.js';
 import * as db from '../core/db.js';
 import * as jobs from '../core/jobs.js';
-import { ACTIONS, ACTION_MAP, CATEGORIES, VIEWS, buildPrompt, buildPosePrompt } from '../core/actions.js';
+import { ACTIONS, ACTION_MAP, CATEGORIES, VIEWS, buildPrompt, buildPosePrompt, planParts, estPoseHeight, POSES_PER_IMAGE } from '../core/actions.js';
 import { PROCEDURAL } from '../pipeline/procedural.js';
 import { QUALITY } from '../pipeline/sheet.js';
 import { currentModel, hasKey } from '../core/providers.js';
@@ -152,7 +152,7 @@ function buildAddPanel(char) {
     for (const c of CATEGORIES) {
       const n = ACTIONS.filter((a) => a.cat === c.id && st.selected.has(a.id)).length;
       tabs.append(h('button', { class: 'cat-tab' + (st.cat === c.id ? ' active' : ''), role: 'tab', 'aria-selected': String(st.cat === c.id), onclick: () => { st.cat = c.id; renderTabs(); renderChips(); } },
-        c.label, n ? h('span', { class: 'count' }, n) : null));
+        c.short || c.label, n ? h('span', { class: 'count' }, n) : null));
     }
   };
   const renderChips = () => {
@@ -263,64 +263,149 @@ function addPanelShell(char, videoPane) {
 
 // ======================================================================= free: pose sheet from an image AI app
 function buildPosePane(char) {
-  const st = { action: 'attack', frames: 6, view: 'keep', custom: '', frameSize: 0 };
+  const st = { action: 'attack', frames: 8, perImage: 8, view: 'keep', custom: '', frameSize: 0 };
   const actSel = h('select', { 'aria-label': 'Aksi' },
     CATEGORIES.map((c) => h('optgroup', { label: c.label }, ACTIONS.filter((a) => a.cat === c.id).map((a) => h('option', { value: a.id, selected: a.id === st.action }, a.name)))),
     h('option', { value: 'custom' }, '✎ Custom…'));
   const customIn = h('textarea', { rows: 2, placeholder: 'Gerakan dalam bahasa Inggris, mis. "swings the giant axe overhead and smashes it down"', hidden: true });
   const nameIn = h('input', { value: 'Attack', maxlength: 40, 'aria-label': 'Nama animasi' });
-  const promptBox = h('textarea', { rows: 6, readonly: true, class: 'mono' });
+  const weaponIn = h('input', { value: char.weapon || '', maxlength: 80, placeholder: 'mis. two giant golden axes · magic staff with blue crystal · rocket launcher', 'aria-label': 'Senjata karakter' });
+  weaponIn.addEventListener('change', async () => { char.weapon = weaponIn.value.trim(); await db.putCharacter(char); });
+  weaponIn.addEventListener('input', () => upd());
+  const promptsBox = h('div', { class: 'stack part-prompts' });
+  const slotsBox = h('div', { class: 'part-slots' });
+  const planInfo = h('p', { class: 'hint' });
+  const createBtn = h('button', { class: 'btn btn-primary', hidden: true }, 'Buat animasi');
+  let files = []; // one image per part, in order
+
   const spec = () => {
     const a = ACTION_MAP[st.action];
     const motion = st.action === 'custom' ? (customIn.value.trim() || 'performs <tulis gerakannya di sini>') : a.motion;
-    return { kind: a ? a.id : 'custom', name: nameIn.value.trim() || (a ? a.name : 'Custom'), loop: a ? a.loop : false, prompt: buildPosePrompt({ motion, frames: st.frames, view: st.view, loop: a ? a.loop : false }) };
+    return { kind: a ? a.id : 'custom', name: nameIn.value.trim() || (a ? a.name : 'Custom'), loop: a ? a.loop : false, motion, style: a ? a.style : (st.style || 'melee'), weapon: weaponIn.value.trim() };
   };
-  const upd = () => { promptBox.value = spec().prompt; };
+  const parts = () => planParts(st.frames, st.perImage);
+
+  const renderSlots = () => {
+    const P = parts();
+    clear(slotsBox);
+    P.forEach((p, i) => {
+      const f = files[i];
+      const pick = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true, hidden: true });
+      pick.addEventListener('change', () => { addFiles([...pick.files], i); pick.value = ''; });
+      const slot = h('div', { class: 'dropzone part-slot' + (f ? ' filled' : ''), role: 'button', tabindex: 0, onclick: () => pick.click(),
+        onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick.click(); } } },
+        f ? h('img', { src: URL.createObjectURL(f), alt: `Bagian ${p.index}` }) : h('span', { class: 'part-plus' }, '+'),
+        h('strong', {}, P.length > 1 ? `Bagian ${p.index}` : 'Gambar pose'),
+        h('span', { class: 'muted small' }, `frame ${p.from}–${p.to}`), pick);
+      slot.addEventListener('dragover', (e) => { e.preventDefault(); slot.classList.add('over'); });
+      slot.addEventListener('dragleave', () => slot.classList.remove('over'));
+      slot.addEventListener('drop', (e) => { e.preventDefault(); slot.classList.remove('over'); addFiles([...e.dataTransfer.files], i); });
+      slotsBox.append(slot);
+    });
+    const have = files.filter(Boolean).length;
+    createBtn.hidden = P.length === 1;
+    createBtn.disabled = !have;
+    createBtn.textContent = have === P.length ? `Buat animasi dari ${P.length} gambar` : `Buat animasi (${have}/${P.length} gambar)`;
+  };
+
+  const submit = async () => {
+    const list = files.filter(Boolean);
+    if (!list.length) return;
+    const s = spec();
+    const nPoses = parts().slice(0, files.length).reduce((t, p, i) => t + (files[i] ? p.count : 0), 0);
+    await jobs.importPoses(char, { kind: s.kind, name: s.name, loop: s.loop, prompt: buildPosePrompt({ ...s, frames: st.frames, view: st.view, perImage: st.perImage }), settings: { expected: nPoses, frameSize: st.frameSize } }, list.length === 1 ? list[0] : list);
+    files = [];
+    renderSlots();
+    toast('Gambar pose diproses — hasilnya muncul di daftar Animasi.', 'ok');
+  };
+  createBtn.addEventListener('click', submit);
+
+  // several files at once fill the slots in order (oldest download first = part 1)
+  const addFiles = (list, start = 0) => {
+    const imgs = list.filter((f) => f && f.type.startsWith('image/')).sort((a, b) => a.lastModified - b.lastModified);
+    if (!imgs.length) return toast('Upload file gambar (PNG/JPG/WebP).', 'error');
+    const P = parts();
+    if (P.length === 1 && imgs.length > 1) {
+      // more images than planned: treat them as parts anyway
+      files = imgs;
+      return submit();
+    }
+    imgs.forEach((f, k) => { if (start + k < P.length) files[start + k] = f; });
+    renderSlots();
+    if (P.length === 1) submit();
+  };
+
+  const upd = () => {
+    const s = spec(), P = parts();
+    files.length = Math.min(files.length, P.length);
+    planInfo.textContent = P.length === 1
+      ? `1 gambar · grid ${P[0].cols}×${P[0].rows} · rasio ${P[0].ar} · tiap pose ±${estPoseHeight(P[0].count)}px`
+      : `${P.length} gambar × ${P[0].count} pose (grid ${P[0].cols}×${P[0].rows}, rasio ${P[0].ar}) · tiap pose ±${estPoseHeight(P[0].count)}px. Kirim bagian 1, lalu bagian berikutnya di CHAT GEMINI YANG SAMA supaya karakternya konsisten.`;
+    clear(promptsBox);
+    P.forEach((p) => {
+      const text = buildPosePrompt({ ...s, frames: st.frames, view: st.view, perImage: st.perImage, part: p.index });
+      const box = h('textarea', { rows: P.length > 1 ? 5 : 8, readonly: true, class: 'mono' });
+      box.value = text;
+      promptsBox.append(h('div', { class: 'part-prompt' },
+        h('div', { class: 'row gap', style: { justifyContent: 'space-between' } },
+          h('strong', {}, P.length > 1 ? `Prompt bagian ${p.index}/${P.length} · frame ${p.from}–${p.to}` : 'Prompt'),
+          h('button', { class: 'btn btn-sm' + (p.index === 1 ? ' btn-primary' : ''), onclick: async () => { await navigator.clipboard.writeText(text); toast(`Prompt ${P.length > 1 ? 'bagian ' + p.index + ' ' : ''}disalin.`, 'ok'); } }, 'Salin')),
+        box));
+    });
+    renderSlots();
+  };
   actSel.addEventListener('change', () => {
     st.action = actSel.value;
     customIn.hidden = st.action !== 'custom';
+    customStyle.hidden = st.action !== 'custom';
     nameIn.value = ACTION_MAP[st.action]?.name || 'Custom';
     upd();
   });
   customIn.addEventListener('input', upd);
-  upd();
 
-  const fileIn = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
-  const handle = async (f) => {
-    if (!f || !f.type.startsWith('image/')) return toast('Upload file gambar (PNG/JPG/WebP).', 'error');
-    const s = spec();
-    await jobs.importPoses(char, { ...s, settings: { expected: st.frames, frameSize: st.frameSize } }, f);
-    toast('Gambar pose diproses — hasilnya muncul di daftar Animasi.', 'ok');
-  };
-  fileIn.addEventListener('change', () => { handle(fileIn.files[0]); fileIn.value = ''; });
-  const drop = h('div', { class: 'dropzone small-drop', role: 'button', tabindex: 0, onclick: () => fileIn.click(), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } } },
-    h('strong', {}, 'Upload / drop / paste gambar pose hasil AI'),
-    h('span', {}, 'Latar hijau, putih, atau polos apa pun · 1 baris atau grid · diproses offline di browser'));
-  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
-  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); handle(e.dataTransfer.files[0]); });
-  drop.addEventListener('paste', (e) => { const it = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/')); if (it) handle(it.getAsFile()); });
-
-  return h('div', { class: 'stack' },
-    h('p', { class: 'hint' }, 'Gratis tanpa API: aplikasi AI gambar gratis (Gemini, ChatGPT, Copilot) menggambar beberapa pose, lalu web ini memotong, membersihkan background, menyamakan posisi kaki, dan menjadikannya animasi. Semua pengolahan offline di PC kamu.'),
+  const customStyle = h('div', { class: 'opt mt', hidden: true }, h('span', { class: 'field-label' }, 'Jenis gerakan custom'),
+    segmented({ options: [{ value: 'melee', label: 'Jarak dekat' }, { value: 'ranged', label: 'Panah/lempar' }, { value: 'gun', label: 'Senjata api' }, { value: 'cast', label: 'Sihir/energi' }], value: 'melee', onChange: (v) => { st.style = v; upd(); } }));
+  const perImageSeg = () => segmented({
+    options: POSES_PER_IMAGE.filter((k) => k <= st.frames).map((k) => ({ value: k, label: `${k} · ±${estPoseHeight(k)}px` })),
+    value: Math.min(st.perImage, st.frames), onChange: (v) => { st.perImage = +v; upd(); },
+  });
+  const perImageWrap = h('div', {}, perImageSeg());
+  const pane = h('div', { class: 'stack' },
+    h('p', { class: 'hint' }, 'Gratis tanpa API: aplikasi AI gambar gratis (Gemini, ChatGPT, Copilot) menggambar pose-posenya, lalu web ini memotong, membersihkan background, menyamakan posisi kaki, dan menjadikannya animasi. Semua pengolahan offline di PC kamu.'),
     h('ol', { class: 'howto' },
       h('li', {}, h('strong', {}, 'Pilih aksi & jumlah frame'),
         h('div', { class: 'grid2 mt' }, h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Aksi'), actSel), h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Nama animasi'), nameIn)),
         customIn,
+        customStyle,
+        h('label', { class: 'field mt' }, h('span', { class: 'field-label' }, 'Senjata / perlengkapan karakter (opsional, bahasa Inggris)'), weaponIn,
+          h('span', { class: 'hint' }, 'Ditulis ke prompt supaya AI menggambar senjatanya persis & konsisten di setiap frame. Disimpan per karakter.')),
         h('div', { class: 'gen-options mt' },
-          h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Jumlah pose'), segmented({ options: [4, 6, 8, 12].map((v) => ({ value: v, label: v })), value: st.frames, onChange: (v) => { st.frames = +v; upd(); } })),
+          h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Jumlah frame'), segmented({ options: [4, 6, 8, 12, 16, 24].map((v) => ({ value: v, label: v })), value: st.frames, onChange: (v) => { st.frames = +v; if (st.perImage > st.frames) st.perImage = Math.max(...POSES_PER_IMAGE.filter((k) => k <= st.frames)); clear(perImageWrap); perImageWrap.append(perImageSeg()); upd(); } })),
+          h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Pose per gambar'), perImageWrap,
+            h('span', { class: 'hint' }, 'AI gambar membuat ±1 megapiksel per gambar. Makin sedikit pose per gambar = pose makin besar & tajam (frame dibagi ke beberapa gambar, lalu digabung otomatis).')),
           h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Arah'), segmented({ options: VIEWS, value: st.view, onChange: (v) => { st.view = v; upd(); } })),
-          h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Kualitas hasil'), segmented({ options: QUALITY, value: st.frameSize, onChange: (v) => { st.frameSize = +v; } })))),
-      h('li', {}, h('strong', {}, 'Buka AI gambar, upload gambar karaktermu + tempel prompt ini'),
-        promptBox,
-        h('div', { class: 'row gap wrap' },
-          h('button', { class: 'btn btn-sm btn-primary', onclick: async () => { await navigator.clipboard.writeText(promptBox.value); toast('Prompt disalin.', 'ok'); } }, 'Salin prompt'),
+          h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Kualitas hasil'), segmented({ options: QUALITY, value: st.frameSize, onChange: (v) => { st.frameSize = +v; } }))),
+        planInfo),
+      h('li', {}, h('strong', {}, 'Buka AI gambar, upload gambar karaktermu + tempel prompt'),
+        h('div', { class: 'row gap wrap mt' },
           h('button', { class: 'btn btn-sm', onclick: () => downloadBlob(char.imageBlob, `${slug(char.name)}.png`) }, 'Unduh gambar karakter'),
           h('a', { class: 'btn btn-sm', href: 'https://gemini.google.com/app', target: '_blank', rel: 'noopener' }, 'Gemini ↗'),
           h('a', { class: 'btn btn-sm', href: 'https://chatgpt.com/', target: '_blank', rel: 'noopener' }, 'ChatGPT ↗'),
-          h('a', { class: 'btn btn-sm', href: 'https://copilot.microsoft.com/', target: '_blank', rel: 'noopener' }, 'Copilot ↗'))),
-      h('li', {}, h('strong', {}, 'Upload hasil gambarnya'), drop, fileIn)),
+          h('a', { class: 'btn btn-sm', href: 'https://copilot.microsoft.com/', target: '_blank', rel: 'noopener' }, 'Copilot ↗')),
+        promptsBox,
+        h('p', { class: 'hint' }, 'Tip HD: di Gemini pilih model gambar terbaik yang tersedia (mis. versi "Pro"/2K) — resolusi gambar yang lebih besar langsung membuat sprite lebih tajam.')),
+      h('li', {}, h('strong', {}, 'Upload hasil gambarnya'),
+        h('p', { class: 'hint' }, 'Drop satu per bagian, atau drop semuanya sekaligus (diurutkan dari yang paling dulu diunduh). Paste (Ctrl/Cmd+V) juga bisa.'),
+        slotsBox, createBtn)),
     h('p', { class: 'hint' }, 'Sudah punya gambar pose? Langsung upload di langkah 3. Kalau ada pose yang wajahnya beda atau rusak, buang di editor.'));
+  pane.addEventListener('paste', (e) => {
+    const it = [...(e.clipboardData?.items || [])].filter((i) => i.type.startsWith('image/')).map((i) => i.getAsFile());
+    if (!it.length) return;
+    const free = files.findIndex((f) => !f);
+    addFiles(it, free >= 0 ? free : files.length);
+  });
+  upd();
+  return pane;
 }
 
 // ======================================================================= free & offline: procedural
