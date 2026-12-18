@@ -1,26 +1,57 @@
-# Auto Skeleton — Offline 2D Character Sprite Animator
+# Auto Skeleton — Gambar Karakter → Sprite Sheet Animasi
 
-Aplikasi web **100% offline, gratis, tanpa API berbayar** untuk mengubah gambar karakter 2D statis menjadi animasi sprite bergerak dan mengekspornya ke **PNG Sprite Sheet + JSON Atlas** (siap pakai untuk *Aetheria Online*, Phaser, PixiJS, Godot, Unity, atau HTML5 Canvas).
+Upload satu gambar karakter, pilih aksi (idle, walk, run, jump, attack, 40+ preset combat/senjata/skill/emote, atau prompt bebas),
+lalu dapatkan sprite sheet siap pakai untuk Unity, Godot, Phaser, PixiJS, GameMaker.
 
-## Cara Menjalankan (Offline)
+Cara kerjanya sama dengan AutoSprite: **AI image-to-video** menggambar gerakannya, lalu browser memotong frame,
+menghapus background, dan menyusun sprite sheet. Rig tulang tidak dipakai lagi.
 
-1. Buka terminal di folder `Auto Skeleton`:
-   ```bash
-   npm start
-   ```
-   (atau `node server.js`)
-2. Buka browser ke:
-   ```
-   http://127.0.0.1:4173
-   ```
+## Menjalankan
 
-Tidak butuh internet, tidak butuh `npm install`, dan tidak butuh API key.
+```bash
+npm run dev        # http://127.0.0.1:4173  (tanpa npm install, tanpa build)
+```
+Deploy: Vercel/Netlify/GitHub Pages cukup menyajikan folder `public/` sebagai situs statis.
 
-## Fitur Utama
-- **Upload PNG/JPG/WebP** + **Hapus Background Otomatis** (Magic Flood-Fill dengan slider toleransi).
-- **Auto-Rig Skeleton** berbasis deteksi siluet karakter (mendukung *Humanoid Depan / 3/4 RPG*, *Humanoid Samping*, dan *Monster / Slime / Pet*).
-- **Geodesic Silhouette-Aware 2D Mesh Skinning**: bobot tulang mengikuti bentuk tubuh di dalam siluet agar gerakan lengan tidak menarik badan.
-- **Edit Tulang Interaktif** dengan *Symmetry Mirror* (geser sendi kiri, kanan ikut rapi) + **Simpan/Muat Rig (.json)**.
-- **9 Preset Animasi Game RPG**: Idle, Walk, Run, Jump, Attack, Cast Spell, Hurt, Death, Victory + slider kecepatan, intensitas, squash & stretch, dan **Mode Pixel Art (Crisp)**.
-- **Test Play RPG Arena**: coba langsung gerak karaktermu pakai **WASD / Panah**, **Shift** (lari), **Space** (lompat), **J** (serang), **K** (sihir).
-- **Export Sprite Sheet PNG + JSON Atlas**: pilih 1 animasi, Paket RPG Inti (5 baris), atau Semua Animasi (9 baris Master Sheet) dengan format JSON untuk **Phaser/Pixi/Web**, **Godot**, dan **Unity**.
+## API key (opsional)
+Generate otomatis memakai **fal.ai** (bayar per pakai, tanpa langganan): buat key di https://fal.ai/dashboard/keys,
+lalu isi di ⚙ Pengaturan. Key hanya tersimpan di browser (localStorage) dan hanya dikirim ke fal.ai.
+
+| Model | ±Biaya/animasi | Catatan |
+|---|---|---|
+| Hailuo 02 · 512P (default) | $0.10 | 6 dtk, end-frame → loop mulus |
+| Kling 2.6 Pro | $0.35 | kualitas terbaik |
+| Wan 3.0 · 480p | $0.25 | seimbang |
+| LTX-Video 13B | ~$0.05 | cepat, tanpa end-frame |
+| Custom | — | endpoint image-to-video fal.ai apa pun |
+
+**Mode gratis tanpa API (semua diproses offline di browser):**
+- **🎨 Pose AI gratis**: salin prompt dari web, buat gambar pose (mis. 12 pose attack) di Gemini/ChatGPT/Copilot, lalu upload.
+  Web mendeteksi tiap pose (baris/grid, latar hijau/putih), menghapus background (chroma keyer + despill), menyamakan kaki,
+  lalu menyusun animasi. Pose bisa dibuang, di-ping-pong, atau ditahan per frame.
+- **⚡ Instan (offline)**: napas, berangin, melayang, bounce, kena hit, lompat, mati, dan muncul dari gambar asli, tanpa AI.
+
+**Import video (gratis):** di halaman karakter pilih *Import video sendiri*. Unduh frame awal, salin prompt, buat videonya
+di layanan AI mana saja, lalu upload MP4/WebM/MOV/GIF hasilnya.
+
+## Pipeline
+1. Gambar → hapus BG → trim → ditaruh di kanvas chroma polos (hijau, atau magenta/biru jika karakternya hijau).
+2. Prompt sprite (kamera diam, full body, background polos). Untuk aksi loop, gambar yang sama dikirim sebagai end-frame.
+3. Video → analisis gerak (auto-trim aksi / cari titik loop) → 16–64 frame diambil merata.
+4. Keying per frame (YCbCr + flood fill + un-mix + despill + buang noise).
+5. Satu skala & crop untuk semua frame, kaki dikunci di baseline yang sama, anti-drift opsional, pixel-art opsional.
+6. Export: PNG grid/strip, JSON atlas (TexturePacker hash), Godot `.tres`, GIF transparan, frame PNG, ZIP.
+
+Semua data (karakter, video sumber, sheet) tersimpan di IndexedDB browser. Ekstraksi ulang gratis.
+
+## Struktur
+```
+public/index.html, styles.css
+public/src/main.js                 router
+public/src/core/                   db (IndexedDB), providers (fal.ai), jobs, actions (preset + prompt)
+public/src/pipeline/               image, matte (keying), video (decode/analisis), sheet (komposisi),
+                                   poses (deteksi pose sheet), procedural (animasi instan)
+public/src/export/                 gif, zip, formats (atlas/godot/readme)
+public/src/views/                  library, newChar, character, editor, settings, guide
+tools/server.js                    server statis lokal
+```

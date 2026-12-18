@@ -1,10 +1,10 @@
 {
   "name": "auto-skeleton",
-  "version": "1.0.0",
-  "description": "Offline 2D Character Auto-Rigging & Sprite Sheet Animator",
+  "version": "2.0.0",
+  "description": "Gambar karakter -> sprite sheet animasi (AI image-to-video + ekstraksi frame di browser)",
+  "private": true,
   "scripts": {
-    "build": "node build.js",
-    "dev": "node build.js && node tools/server.js",
-    "standalone": "node build.js --standalone"
+    "dev": "node tools/server.js",
+    "start": "node tools/server.js"
   }
 }
