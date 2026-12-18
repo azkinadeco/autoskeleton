@@ -298,3 +298,5 @@ input.num { width: 100%; }
 .quick-drop:hover, .quick-drop.over { border-color: var(--ok); background: rgba(52, 211, 153, .1); }
 .dropzone .quick-badge { background: var(--ok); color: #06281c; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 99px; letter-spacing: .04em; }
 .quick-target { max-width: 360px; font-size: 12px; padding: 6px 10px; }
+.gif-bar { height: 6px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; }
+.gif-bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }

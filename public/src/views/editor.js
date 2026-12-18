@@ -1,4 +1,4 @@
-import { h, clear, toast, downloadBlob, slug, segmented, slider, toggle, confirmDialog } from '../ui/dom.js';
+import { h, clear, toast, downloadBlob, slug, segmented, slider, toggle, confirmDialog, modal } from '../ui/dom.js';
 import * as db from '../core/db.js';
 import * as jobs from '../core/jobs.js';
 import { currentModel, hasKey } from '../core/providers.js';
@@ -244,10 +244,70 @@ export async function renderEditor(root, charId, animId) {
     h('button', { class: 'btn', onclick: () => downloadBlob(anim.sheetBlob, `${name()}.png`) }, 'PNG sheet'),
     h('button', { class: 'btn', onclick: () => exp(async () => downloadBlob(await canvasToBlob(relayout(sheetBitmap, anim.meta, 'strip').sheet), `${name()}_strip${anim.meta.count}.png`)) }, 'PNG strip'),
     h('button', { class: 'btn', onclick: () => downloadBlob(new Blob([JSON.stringify(atlasJson(name(), anim.meta, { fps: st.fps, loop: anim.loop, image: name() + '.png' }), null, 2)], { type: 'application/json' }), `${name()}.json`) }, 'JSON atlas'),
-    h('button', { class: 'btn', onclick: () => exp(async () => { toast('Membuat GIF…'); downloadBlob(await sheetToGif(sheetBitmap, anim.meta, st.fps, player.bg.startsWith('#') ? player.bg : null), `${name()}.gif`); }) }, 'GIF'),
+    h('button', { class: 'btn', onclick: () => openGifDialog() }, 'GIF HD'),
     h('button', { class: 'btn', onclick: () => downloadBlob(new Blob([godotTres(name(), anim.meta, { fps: st.fps, loop: anim.loop, image: name() + '.png' })], { type: 'text/plain' }), `${name()}.tres`) }, 'Godot .tres'),
     anim.videoBlob && h('button', { class: 'btn', onclick: () => downloadBlob(anim.videoBlob, `${name()}_source.${anim.videoBlob.type.includes('webm') ? 'webm' : anim.videoBlob.type.includes('gif') ? 'gif' : 'mp4'}`) }, 'Video sumber'),
   );
+
+  // ---------------------------------------------------------------- GIF export (HD, rendered from the original file)
+  let hdCache = null; // { key, sheet, meta }
+  function openGifDialog() {
+    const g = { res: 'hd', scale: 1, bg: 'none', color: '#ffffff', matte: '', dither: true };
+    const m = modal('Download GIF', { wide: false });
+    const MAX_SIDE = 2048, MAX_PIXELS = 90e6; // keeps the browser from running out of memory
+    const status = h('span', { class: 'muted small' }, '');
+    const bar = h('div', { class: 'gif-bar' }, h('i'));
+    const setP = (p, t) => { bar.firstChild.style.width = Math.round(p * 100) + '%'; if (t) status.textContent = t; };
+    const colorIn = h('input', { type: 'color', value: g.color, oninput: (e) => { g.color = e.target.value; } });
+    const matteRow = h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Warna tepi (GIF transparan)'),
+      segmented({ options: [{ value: '', label: 'Otomatis' }, { value: '#1a1a1a', label: 'Halus di latar gelap' }, { value: '#f4f4f4', label: 'Halus di latar terang' }], value: g.matte, onChange: (v) => { g.matte = v; } }),
+      h('span', { class: 'hint' }, 'GIF tidak punya transparansi halus. Kalau tahu GIF akan dipasang di latar gelap/terang, pilih itu agar tepinya paling halus.'));
+    const go = h('button', { class: 'btn btn-primary' }, '⬇ Buat & unduh GIF');
+    const sizeHint = h('span', { class: 'hint' }, '');
+    const updHint = () => {
+      const base = g.res === 'hd' ? (st.frameSize ? 'asli' : `${anim.meta.frameSize}px`) : `${anim.meta.frameSize}px`;
+      sizeHint.textContent = `Ukuran per frame: ${base}${g.scale > 1 ? ` × ${g.scale}` : ''}. Perbesar tidak menambah detail, tapi membuat GIF tetap halus saat ditampilkan besar.`;
+    };
+    m.body.append(
+      h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Resolusi'),
+        segmented({ options: [{ value: 'hd', label: 'HD Maks · dari file asli' }, { value: 'preview', label: `Sesuai pratinjau · ${anim.meta.frameSize}px` }], value: g.res, onChange: (v) => { g.res = v; updHint(); } })),
+      h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Perbesar'),
+        segmented({ options: [1, 2, 3, 4].map((v) => ({ value: v, label: v + '×' })), value: g.scale, onChange: (v) => { g.scale = +v; updHint(); } }), sizeHint),
+      h('div', { class: 'opt' }, h('span', { class: 'field-label' }, 'Latar'),
+        h('div', { class: 'row gap' },
+          segmented({ options: [{ value: 'none', label: 'Transparan' }, { value: '#ffffff', label: 'Putih' }, { value: '#000000', label: 'Hitam' }, { value: 'custom', label: 'Warna…' }], value: g.bg, onChange: (v) => { g.bg = v; matteRow.hidden = v !== 'none'; colorIn.hidden = v !== 'custom'; } }),
+          colorIn)),
+      matteRow,
+      h('div', { class: 'opt' }, toggle({ label: 'Dithering (gradasi halus, tanpa belang)', checked: g.dither, onChange: (v) => { g.dither = v; } })),
+      h('div', { class: 'stack', style: { gap: '6px' } }, bar, status),
+      h('div', { class: 'row gap', style: { justifyContent: 'flex-end' } }, go));
+    colorIn.hidden = true; updHint();
+    go.onclick = async () => {
+      go.disabled = true;
+      try {
+        let sheet = sheetBitmap, meta = anim.meta;
+        if (g.res === 'hd') {
+          const key = `${anim.id}:${anim.updatedAt}`;
+          if (!hdCache || hdCache.key !== key) {
+            setP(0.02, 'Merender ulang dari file asli (HD)…');
+            await new Promise((r) => setTimeout(r, 30));
+            hdCache = { key, ...(await jobs.renderHD(anim, (t) => setP(0.05, t))) };
+          }
+          ({ sheet, meta } = hdCache);
+        }
+        let scale = g.scale;
+        while (scale > 1 && (meta.frameSize * scale > MAX_SIDE || (meta.frameSize * scale) ** 2 * meta.count > MAX_PIXELS)) scale--;
+        if (scale < g.scale) toast(`Perbesar diturunkan ke ${scale}× agar browser tidak kehabisan memori.`, 'info');
+        const px = Math.round(meta.frameSize * scale);
+        setP(0.1, `Encoding GIF ${px}×${px}px · ${meta.count} frame…`);
+        const bg = g.bg === 'none' ? null : g.bg === 'custom' ? g.color : g.bg;
+        const blob = await sheetToGif(sheet, meta, st.fps, { background: bg, matte: g.matte || null, dither: g.dither ? 0.85 : 0, scale, onProgress: (p) => setP(0.1 + p * 0.9) });
+        setP(1, `Selesai · ${px}×${px}px · ${(blob.size / 1048576).toFixed(1)} MB`);
+        downloadBlob(blob, `${name()}${g.res === 'hd' ? '_HD' : ''}_${px}px.gif`);
+      } catch (e) { console.error(e); toast(e.message, 'error'); status.textContent = 'Gagal: ' + e.message; }
+      go.disabled = false;
+    };
+  }
 
   const nameIn = h('input', { class: 'name-input', value: anim.name, 'aria-label': 'Nama animasi' });
   nameIn.addEventListener('change', async () => { anim.name = nameIn.value.trim() || anim.name; anim = await db.putAnimation(anim); });

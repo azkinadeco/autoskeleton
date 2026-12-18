@@ -178,24 +178,29 @@ async function finish(anim, frames) {
   return { anim, sheet: out.sheet };
 }
 
-/** Any source -> sheet with the animation's settings. */
+/** Any source -> sheet with the animation's settings (saved). */
 export async function processAnimation(anim, onStatus = () => {}) {
+  const frames = await renderFrames(anim, anim.settings, onStatus);
+  return finish(anim, frames);
+}
+
+/**
+ * Render frames from the stored source with the given settings, without saving anything.
+ * Used by processing (saved) and by HD exports (frameSize 0 = native resolution of the source).
+ */
+export async function renderFrames(anim, st, onStatus = () => {}) {
   if (anim.source === 'poses') {
     onStatus('Mendeteksi pose…');
-    const st = anim.settings;
     const keyed = keySheet(await blobToCanvas(anim.sourceBlob, 4096), { tolerance: st.tolerance, holes: st.holes });
     const boxes = detectPoses(keyed, { mode: st.segMode, cols: st.segCols, rows: st.segRows });
     if (!boxes.length) throw new Error('Tidak ada pose terdeteksi. Cek background gambar atau turunkan Toleransi BG.');
     anim.poseCount = boxes.length;
-    const frames = sequence(alignPoses(keyed, boxes), st);
-    return finish(anim, frames);
+    return sequence(alignPoses(keyed, boxes), st);
   }
   if (anim.source === 'procedural') {
     onStatus('Membuat animasi…');
     const char = await db.getCharacter(anim.charId);
-    const st = anim.settings;
-    const frames = renderProcedural(await blobToCanvas(char.imageBlob, 2048), anim.kind, { frames: st.frameCount, intensity: st.intensity, facing: st.facing, frameSize: st.frameSize });
-    return finish(anim, frames);
+    return renderProcedural(await blobToCanvas(char.imageBlob, 2048), anim.kind, { frames: st.frameCount, intensity: st.intensity, facing: st.facing, frameSize: st.frameSize });
   }
   const source = await openSource(anim.videoBlob);
   try {
@@ -208,10 +213,23 @@ export async function processAnimation(anim, onStatus = () => {}) {
       anim.settings.range = range;
       anim.autoRangeDone = true;
       anim.duration = source.duration;
+      st = { ...st, range };
     }
-    const frames = await extractFrames(source, anim.settings, anim.loop, (p, t) => onStatus(`${t} (${Math.round(p * 100)}%)`));
-    return await finish(anim, frames);
+    return await extractFrames(source, st, anim.loop, (p, t) => onStatus(`${t} (${Math.round(p * 100)}%)`));
   } finally {
     source.close();
   }
+}
+
+/**
+ * Full-quality render for export: native resolution of the source (HD Maks), no sharpening halos,
+ * independent of the preview quality chosen in the editor. Returns { sheet, meta }.
+ */
+export async function renderHD(anim, onStatus = () => {}) {
+  const st = { ...anim.settings, frameSize: 0, pixelArt: false };
+  const frames = await renderFrames(anim, st, onStatus);
+  if (!frames.length) throw new Error('Tidak ada frame yang tersisa.');
+  onStatus('Menyusun frame HD…');
+  const out = composeSheet(frames, st);
+  return { sheet: out.sheet, meta: { cols: out.cols, rows: out.rows, frameSize: out.frameSize, count: out.count, pivot: out.pivot } };
 }

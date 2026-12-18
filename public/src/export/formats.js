@@ -3,7 +3,7 @@
 
 import { sliceSheet, relayout } from '../pipeline/sheet.js';
 import { canvasToBlob, canvas } from '../pipeline/image.js';
-import { encodeGif } from './gif.js';
+import { encodeGifAsync } from './gif.js';
 
 const pad = (i) => String(i).padStart(3, '0');
 
@@ -77,9 +77,30 @@ Construct/RPG Maker/lainnya: pakai PNG grid, ukuran sel ${fs}x${fs}.
 `;
 }
 
-export async function sheetToGif(sheet, meta, fps, background = null) {
-  const frames = sliceSheet(sheet, meta).map((c) => c.getContext('2d').getImageData(0, 0, c.width, c.height));
-  return encodeGif(frames, { fps, background });
+/**
+ * Sheet -> animated GIF.
+ * opts: background (null = transparent | '#rrggbb'), matte (edge colour for transparent GIFs),
+ *       dither (0..1), scale (upscale factor, smooth), onProgress.
+ */
+export async function sheetToGif(sheet, meta, fps, opts = {}) {
+  if (typeof opts === 'string' || opts === null) opts = { background: opts };
+  const { scale = 1, ...enc } = opts;
+  const cells = sliceSheet(sheet, meta);
+  const S = Math.round(meta.frameSize * scale);
+  const frames = cells.map((c) => {
+    if (S === c.width) return c.getContext('2d').getImageData(0, 0, c.width, c.height);
+    // smooth upscale in 2x steps (crisper than one big bilinear jump)
+    let src = c;
+    while (src.width < S) {
+      const n = Math.min(S, src.width * 2);
+      const t = canvas(n, n), g = t.getContext('2d', { willReadFrequently: true });
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+      g.drawImage(src, 0, 0, n, n);
+      src = t;
+    }
+    return src.getContext('2d').getImageData(0, 0, S, S);
+  });
+  return encodeGifAsync(frames, { fps, ...enc });
 }
 
 /** All files for one animation (used by the per-animation ZIP and the character "Download All"). */
