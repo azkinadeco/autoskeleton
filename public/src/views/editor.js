@@ -8,7 +8,7 @@ import { keySheet, detectPoses, drawBoxes } from '../pipeline/poses.js';
 import { PROCEDURAL_MAP } from '../pipeline/procedural.js';
 import { openSource, analyse, autoTrimRange, findLoopEnd } from '../pipeline/video.js';
 import { relayout, sliceSheet, QUALITY } from '../pipeline/sheet.js';
-import { atlasJson, godotTres, sheetToGif, sheetToAnimated, animationFiles } from '../export/formats.js';
+import { atlasJson, godotTres, sheetToGif, sheetToAnimated, animationFiles, mirrorSheet } from '../export/formats.js';
 import { canEncodeWebp } from '../export/anim.js';
 import { makeZip } from '../export/zip.js';
 import { openSettings } from './settings.js';
@@ -31,6 +31,24 @@ export async function renderEditor(root, charId, animId) {
   const player = new SpritePlayer(cv, { fps: st.fps, showPivot: false });
   player.pixel = st.pixelArt;
   player.set(sheetBitmap, anim.meta);
+  // Mirror: flips the preview AND every export (PNG, strip, JSON, ZIP, GIF/WebP/APNG). Remembered per animation.
+  let mirror = !!anim.settings?.mirror;
+  player.flip = mirror;
+  const sfx = () => (mirror ? '_mirror' : '');
+  const outSheet = () => (mirror ? mirrorSheet(sheetBitmap, anim.meta) : { sheet: sheetBitmap, meta: anim.meta });
+  const mirrorBtn = h('button', { class: 'btn btn-sm', title: 'Mirror: balik arah karakter (berlaku juga untuk semua download) · tombol M', onclick: () => setMirror(!mirror) }, '⇋ Mirror');
+  const mirrorNote = h('p', { class: 'hint warn-text', hidden: true }, '⇋ Mirror aktif: semua download (PNG, ZIP, GIF/WebP) dibalik menghadap arah sebaliknya.');
+  async function setMirror(v) {
+    mirror = v; player.flip = v; player.draw();
+    mirrorBtn.classList.toggle('btn-primary', v);
+    mirrorBtn.setAttribute('aria-pressed', String(v));
+    mirrorNote.hidden = !v;
+    anim.settings = { ...anim.settings, mirror: v }; st.mirror = v;
+    anim = await db.putAnimation(anim);
+  }
+  mirrorBtn.classList.toggle('btn-primary', mirror);
+  mirrorBtn.setAttribute('aria-pressed', String(mirror));
+  mirrorNote.hidden = !mirror;
   const frameLbl = h('span', { class: 'mono small' });
   const strip = h('div', { class: 'frame-strip' });
   const overlay = h('div', { class: 'player-busy', hidden: true }, h('span', { class: 'spinner' }), h('span', { class: 'busy-text' }, 'Memproses…'));
@@ -241,19 +259,19 @@ export async function renderEditor(root, charId, animId) {
   const exp = async (fn) => { try { await fn(); } catch (e) { toast(e.message, 'error'); } };
   const exportPanel = h('div', { class: 'export-grid' },
     anim.sourceBlob && h('button', { class: 'btn', style: { order: 9 }, onclick: () => downloadBlob(anim.sourceBlob, `${name()}_poses.png`) }, 'Gambar pose sumber'),
-    h('button', { class: 'btn btn-primary', onclick: () => exp(async () => downloadBlob(await makeZip(await animationFiles(name(), sheetBitmap, anim.meta, { fps: st.fps, loop: anim.loop, videoBlob: anim.videoBlob })), `${name()}.zip`)) }, '⬇ ZIP lengkap'),
-    h('button', { class: 'btn', onclick: () => downloadBlob(anim.sheetBlob, `${name()}.png`) }, 'PNG sheet'),
-    h('button', { class: 'btn', onclick: () => exp(async () => downloadBlob(await canvasToBlob(relayout(sheetBitmap, anim.meta, 'strip').sheet), `${name()}_strip${anim.meta.count}.png`)) }, 'PNG strip'),
-    h('button', { class: 'btn', onclick: () => downloadBlob(new Blob([JSON.stringify(atlasJson(name(), anim.meta, { fps: st.fps, loop: anim.loop, image: name() + '.png' }), null, 2)], { type: 'application/json' }), `${name()}.json`) }, 'JSON atlas'),
+    h('button', { class: 'btn btn-primary', onclick: () => exp(async () => { const o = outSheet(); const n = name() + sfx(); downloadBlob(await makeZip(await animationFiles(n, o.sheet, o.meta, { fps: st.fps, loop: anim.loop, videoBlob: anim.videoBlob })), `${n}.zip`); }) }, '⬇ ZIP lengkap'),
+    h('button', { class: 'btn', onclick: () => exp(async () => downloadBlob(mirror ? await canvasToBlob(outSheet().sheet) : anim.sheetBlob, `${name()}${sfx()}.png`)) }, 'PNG sheet'),
+    h('button', { class: 'btn', onclick: () => exp(async () => { const o = outSheet(); downloadBlob(await canvasToBlob(relayout(o.sheet, o.meta, 'strip').sheet), `${name()}${sfx()}_strip${anim.meta.count}.png`); }) }, 'PNG strip'),
+    h('button', { class: 'btn', onclick: () => { const n = name() + sfx(); downloadBlob(new Blob([JSON.stringify(atlasJson(n, outSheet().meta, { fps: st.fps, loop: anim.loop, image: n + '.png' }), null, 2)], { type: 'application/json' }), `${n}.json`); } }, 'JSON atlas'),
     h('button', { class: 'btn', onclick: () => openGifDialog() }, 'GIF / WebP HD'),
-    h('button', { class: 'btn', onclick: () => downloadBlob(new Blob([godotTres(name(), anim.meta, { fps: st.fps, loop: anim.loop, image: name() + '.png' })], { type: 'text/plain' }), `${name()}.tres`) }, 'Godot .tres'),
+    h('button', { class: 'btn', onclick: () => { const n = name() + sfx(); downloadBlob(new Blob([godotTres(n, anim.meta, { fps: st.fps, loop: anim.loop, image: n + '.png' })], { type: 'text/plain' }), `${n}.tres`); } }, 'Godot .tres'),
     anim.videoBlob && h('button', { class: 'btn', onclick: () => downloadBlob(anim.videoBlob, `${name()}_source.${anim.videoBlob.type.includes('webm') ? 'webm' : anim.videoBlob.type.includes('gif') ? 'gif' : 'mp4'}`) }, 'Video sumber'),
   );
 
   // ---------------------------------------------------------------- GIF export (HD, rendered from the original file)
   let hdCache = null; // { key, sheet, meta }
   function openGifDialog() {
-    const g = { fmt: canEncodeWebp() ? 'webp' : 'apng', res: 'hd', scale: 1, bg: 'none', color: '#ffffff', matte: '', dither: true };
+    const g = { fmt: canEncodeWebp() ? 'webp' : 'apng', res: 'hd', scale: 1, bg: 'none', color: '#ffffff', matte: '', dither: true, mirror };
     const m = modal('Download animasi (GIF / WebP / APNG)', { wide: false });
     const MAX_SIDE = 2048, MAX_PIXELS = 90e6; // keeps the browser from running out of memory
     const status = h('span', { class: 'muted small' }, '');
@@ -288,6 +306,7 @@ export async function renderEditor(root, charId, animId) {
         h('div', { class: 'row gap' },
           segmented({ options: [{ value: 'none', label: 'Transparan' }, { value: '#ffffff', label: 'Putih' }, { value: '#000000', label: 'Hitam' }, { value: 'custom', label: 'Warna…' }], value: g.bg, onChange: (v) => { g.bg = v; colorIn.hidden = v !== 'custom'; syncFmt(); } }),
           colorIn)),
+      h('div', { class: 'opt' }, toggle({ label: '⇋ Mirror (balik arah karakter, kiri ↔ kanan)', checked: g.mirror, onChange: (v) => { g.mirror = v; } })),
       matteRow,
       ditherRow,
       h('div', { class: 'stack', style: { gap: '6px' } }, bar, status),
@@ -306,6 +325,7 @@ export async function renderEditor(root, charId, animId) {
           }
           ({ sheet, meta } = hdCache);
         }
+        if (g.mirror) ({ sheet, meta } = mirrorSheet(sheet, meta));
         let scale = g.scale;
         while (scale > 1 && (meta.frameSize * scale > MAX_SIDE || (meta.frameSize * scale) ** 2 * meta.count > MAX_PIXELS)) scale--;
         if (scale < g.scale) toast(`Perbesar diturunkan ke ${scale}× agar browser tidak kehabisan memori.`, 'info');
@@ -317,7 +337,7 @@ export async function renderEditor(root, charId, animId) {
           ? await sheetToGif(sheet, meta, st.fps, { background: bg, matte: g.matte || null, dither: g.dither ? 0.6 : 0, scale, onProgress })
           : await sheetToAnimated(sheet, meta, st.fps, { format: g.fmt, background: bg, scale, quality: 1, onProgress });
         setP(1, `Selesai · ${px}×${px}px · ${(blob.size / 1048576).toFixed(1)} MB`);
-        downloadBlob(blob, `${name()}${g.res === 'hd' ? '_HD' : ''}_${px}px.${FMT[g.fmt].ext}`);
+        downloadBlob(blob, `${name()}${g.res === 'hd' ? '_HD' : ''}${g.mirror ? '_mirror' : ''}_${px}px.${FMT[g.fmt].ext}`);
       } catch (e) { console.error(e); toast(e.message, 'error'); status.textContent = 'Gagal: ' + e.message; }
       go.disabled = false;
     };
@@ -342,7 +362,7 @@ export async function renderEditor(root, charId, animId) {
             h('button', { class: 'icon-btn', 'aria-label': 'Frame berikutnya', onclick: () => { player.step(1); playBtn.textContent = '▶'; } }, '⏭'),
             frameLbl,
             h('span', { class: 'grow' }),
-            h('button', { class: 'btn btn-sm', title: 'Balik arah (preview)', onclick: () => { player.flip = !player.flip; player.draw(); } }, '⇋'),
+            mirrorBtn,
             h('button', { class: 'btn btn-sm', title: 'Garis kaki (pivot)', onclick: () => { player.showPivot = !player.showPivot; player.draw(); } }, '⊥'),
             bgSeg),
           fpsS,
@@ -351,7 +371,7 @@ export async function renderEditor(root, charId, animId) {
       h('div', { class: 'stack' },
         h('div', { class: 'panel' }, h('h3', {}, 'Pengaturan sprite'), settingsPanel, h('div', { class: 'row end' }, applyBtn),
           h('p', { class: 'hint' }, 'Proses ulang gratis & offline — dihitung di browser dari sumber yang tersimpan.')),
-        h('div', { class: 'panel' }, h('h3', {}, 'Export'), exportPanel,
+        h('div', { class: 'panel' }, h('h3', {}, 'Export'), mirrorNote, exportPanel,
           h('p', { class: 'hint' }, 'ZIP berisi PNG grid, strip GameMaker, JSON atlas (Phaser/Pixi), Godot .tres, frame PNG satuan, GIF, video sumber & README untuk Unity/Godot/Phaser.')),
         h('details', { class: 'panel' }, h('summary', {}, 'Prompt & generate ulang'),
           h('pre', { class: 'prompt-view' }, anim.prompt || '(import)'),
@@ -371,6 +391,7 @@ export async function renderEditor(root, charId, animId) {
     if (e.key === ' ') { e.preventDefault(); playBtn.click(); }
     if (e.key === 'ArrowLeft') player.step(-1);
     if (e.key === 'ArrowRight') player.step(1);
+    if (e.key === 'm' || e.key === 'M') setMirror(!mirror);
   };
   document.addEventListener('keydown', onKey);
   const beforeUnload = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } };

@@ -31,7 +31,7 @@ function chunk(type, data) {
 }
 
 /** canvases: same-size frames. Returns Blob (image/apng, saved as .png). */
-export async function encodeApng(canvases, { fps = 12, onProgress = () => {} } = {}) {
+export async function encodeApng(canvases, { fps = 12, durations = null, loops = 0, onProgress = () => {} } = {}) {
   const w = canvases[0].width, h = canvases[0].height;
   const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])];
   let seq = 0;
@@ -42,10 +42,10 @@ export async function encodeApng(canvases, { fps = 12, onProgress = () => {} } =
     const chunks = pngChunks(bytes);
     if (i === 0) {
       parts.push(chunk('IHDR', chunks.find((c) => c.type === 'IHDR').data));
-      parts.push(chunk('acTL', new Uint8Array([...u32be(canvases.length), ...u32be(0)]))); // 0 = loop forever
+      parts.push(chunk('acTL', new Uint8Array([...u32be(canvases.length), ...u32be(loops)]))); // 0 = loop forever
     }
     // fcTL: seq, w, h, x, y, delay_num, delay_den, dispose_op=1 (clear), blend_op=0 (source)
-    parts.push(chunk('fcTL', new Uint8Array([...u32be(seq++), ...u32be(w), ...u32be(h), ...u32be(0), ...u32be(0), ...u16be(num), ...u16be(den), 1, 0])));
+    parts.push(chunk('fcTL', new Uint8Array([...u32be(seq++), ...u32be(w), ...u32be(h), ...u32be(0), ...u32be(0), ...(durations ? [...u16be(Math.min(65535, Math.round(durations[i]))), ...u16be(1000)] : [...u16be(num), ...u16be(den)]), 1, 0])));
     for (const c of chunks) {
       if (c.type !== 'IDAT') continue;
       if (i === 0) parts.push(chunk('IDAT', c.data));
@@ -80,7 +80,7 @@ function riffChunk(fourcc, data) {
 const concat = (arrs) => { const n = arrs.reduce((s, a) => s + a.length, 0); const o = new Uint8Array(n); let k = 0; for (const a of arrs) { o.set(a, k); k += a.length; } return o; };
 
 /** canvases: same-size frames. quality 1 = lossless. Returns Blob (image/webp). */
-export async function encodeWebpAnim(canvases, { fps = 12, quality = 1, onProgress = () => {} } = {}) {
+export async function encodeWebpAnim(canvases, { fps = 12, durations = null, loops = 0, quality = 1, onProgress = () => {} } = {}) {
   if (!canEncodeWebp()) throw new Error('Browser ini tidak bisa membuat WebP. Pakai Chrome/Edge, atau pilih APNG.');
   const w = canvases[0].width, h = canvases[0].height;
   const dur = Math.round(1000 / fps);
@@ -97,12 +97,12 @@ export async function encodeWebpAnim(canvases, { fps = 12, quality = 1, onProgre
       o += size;
     }
     // ANMF: x/2, y/2 (24-bit), w-1, h-1 (24-bit), duration (24-bit), flags: dispose to bg (bit0) + no blend (bit1)
-    frames.push(riffChunk('ANMF', concat([new Uint8Array([...le24(0), ...le24(0), ...le24(w - 1), ...le24(h - 1), ...le24(dur), 0b11]), ...keep])));
+    frames.push(riffChunk('ANMF', concat([new Uint8Array([...le24(0), ...le24(0), ...le24(w - 1), ...le24(h - 1), ...le24(durations ? Math.round(durations[i]) : dur), 0b11]), ...keep])));
     onProgress((i + 1) / canvases.length);
     await new Promise((r) => setTimeout(r, 0));
   }
   const vp8x = riffChunk('VP8X', new Uint8Array([0b00010010, 0, 0, 0, ...le24(w - 1), ...le24(h - 1)])); // alpha + animation
-  const anim = riffChunk('ANIM', new Uint8Array([0, 0, 0, 0, 0, 0])); // bg colour (transparent), loop forever
+  const anim = riffChunk('ANIM', new Uint8Array([0, 0, 0, 0, loops & 255, (loops >> 8) & 255])); // bg colour (transparent), loop count (0 = forever)
   const body = concat([new TextEncoder().encode('WEBP'), vp8x, anim, ...frames]);
   return new Blob([new TextEncoder().encode('RIFF'), new Uint8Array(le32(body.length)), body], { type: 'image/webp' });
 }

@@ -3,7 +3,8 @@ import * as db from '../core/db.js';
 import { hasKey } from '../core/providers.js';
 import { openSettings } from './settings.js';
 import { openPrepare, openCreateFromText, quickFromPoseSheet } from './newChar.js';
-import { modal } from '../ui/dom.js';
+import { modal, downloadBlob } from '../ui/dom.js';
+import { mirrorFile } from '../export/mirror.js';
 
 const SAMPLES = [
   { file: 'charlotte.png', name: 'Bloody Charlotte' },
@@ -68,6 +69,52 @@ export async function renderLibrary(root) {
   quickDrop.addEventListener('dragleave', () => quickDrop.classList.remove('over'));
   quickDrop.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); quickDrop.classList.remove('over'); runQuick(e.dataTransfer.files); });
 
+  // ---- MIRROR TOOL: flip any PNG / JPG / GIF / APNG / WebP (animated too) left <-> right, offline
+  const mirrorIn = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,image/apng', multiple: true, hidden: true });
+  const runMirror = async (fl) => {
+    const files = [...(fl || [])].filter((x) => x && (x.type.startsWith('image/') || /\.(png|jpe?g|gif|webp|apng)$/i.test(x.name)));
+    if (!files.length) return toast('File harus gambar PNG/JPG/GIF/WebP.', 'error');
+    const m = modal(`⇋ Mirror ${files.length > 1 ? files.length + ' gambar' : 'gambar'}`, { wide: true });
+    const list = h('div', { class: 'mirror-list' });
+    const allBtn = h('button', { class: 'btn btn-primary', hidden: true }, '⬇ Unduh semua');
+    m.body.append(list, h('div', { class: 'row gap', style: { justifyContent: 'flex-end' } }, allBtn),
+      h('p', { class: 'hint' }, 'Diproses offline di browser. GIF dibalik tanpa mengubah warna, kecepatan, atau transparansi. Animasi tetap bergerak.'));
+    const done = [];
+    for (const f of files) {
+      const st = h('span', { class: 'muted small' }, 'Memproses…');
+      const srcUrl = URL.createObjectURL(f); urls.push(srcUrl);
+      const after = h('div', { class: 'mirror-thumb checker' }, h('span', { class: 'spinner' }));
+      const row = h('div', { class: 'mirror-row' },
+        h('div', { class: 'mirror-pair' },
+          h('figure', {}, h('div', { class: 'mirror-thumb checker' }, h('img', { src: srcUrl, alt: 'Asli' })), h('figcaption', {}, 'Asli')),
+          h('span', { class: 'mirror-arrow', 'aria-hidden': 'true' }, '⇋'),
+          h('figure', {}, after, h('figcaption', {}, 'Mirror'))),
+        h('div', { class: 'stack', style: { gap: '6px', minWidth: 0 } }, h('strong', { class: 'ellipsis' }, f.name), st));
+      list.append(row);
+      try {
+        const r = await mirrorFile(f, (t) => { st.textContent = t; });
+        const url = URL.createObjectURL(r.blob); urls.push(url);
+        after.replaceChildren(h('img', { src: url, alt: 'Mirror' }));
+        st.textContent = `${r.kind} · ${r.w}×${r.h}px${r.frames > 1 ? ` · ${r.frames} frame` : ''} · ${(r.blob.size / 1024).toFixed(0)} KB`;
+        row.lastChild.append(h('button', { class: 'btn btn-sm btn-primary', onclick: () => downloadBlob(r.blob, r.name) }, `⬇ ${r.name}`));
+        done.push(r);
+        if (files.length === 1) downloadBlob(r.blob, r.name);
+      } catch (e) { console.error(e); after.replaceChildren('✕'); st.textContent = 'Gagal: ' + e.message; st.classList.add('warn-text'); }
+    }
+    if (done.length > 1) { allBtn.hidden = false; allBtn.onclick = async () => { for (const r of done) { downloadBlob(r.blob, r.name); await new Promise((ok) => setTimeout(ok, 350)); } }; }
+  };
+  mirrorIn.addEventListener('change', () => { runMirror(mirrorIn.files); mirrorIn.value = ''; });
+  const mirrorDrop = h('div', {
+    class: 'dropzone mirror-drop', role: 'button', tabindex: 0, onclick: () => mirrorIn.click(),
+    onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mirrorIn.click(); } },
+  },
+    h('div', { class: 'row gap center' }, h('span', { class: 'quick-badge mirror-badge' }, '⇋ MIRROR'), h('strong', {}, 'Balik arah PNG / GIF animasi')),
+    h('span', {}, 'Drop PNG, JPG, GIF, APNG atau WebP (yang bergerak juga). Langsung dibalik kiri ↔ kanan dan diunduh'),
+    mirrorIn);
+  mirrorDrop.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); mirrorDrop.classList.add('over'); });
+  mirrorDrop.addEventListener('dragleave', () => mirrorDrop.classList.remove('over'));
+  mirrorDrop.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); mirrorDrop.classList.remove('over'); runMirror(e.dataTransfer.files); });
+
   const keyBanner = hasKey() ? null : h('div', { class: 'callout warn row gap wrap' },
     h('span', { class: 'grow' }, h('strong', {}, 'Mode gratis aktif. '), 'Buat animasi dari gambar pose hasil Gemini/ChatGPT (gratis) atau animasi instan offline. API key fal.ai hanya perlu untuk mode Video AI (kualitas tertinggi).'),
     h('button', { class: 'btn btn-sm btn-primary', onclick: () => openSettings(() => location.reload()) }, 'Pasang API key'));
@@ -112,7 +159,7 @@ export async function renderLibrary(root) {
           step('1', 'Upload', 'gambar / teks'),
           step('2', 'Pilih aksi', '40+ preset & custom'),
           step('3', 'Export', 'PNG · JSON · GIF · ZIP'))),
-      h('div', { class: 'hero-drop' }, drop, quickDrop,
+      h('div', { class: 'hero-drop' }, drop, quickDrop, mirrorDrop,
         h('div', { class: 'row gap wrap center' },
           h('button', { class: 'btn', onclick: openCreateFromText }, '✨ Buat dari teks'),
           h('a', { class: 'btn', href: '#/guide' }, 'Cara kerja')),

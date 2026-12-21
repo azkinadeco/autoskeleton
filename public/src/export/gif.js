@@ -58,7 +58,7 @@ function refine(pal, samples, iters = 4) {
   return P;
 }
 
-function lzw(indices, minCode) {
+export function lzw(indices, minCode) {
   const out = [];
   let cur = 0, curBits = 0;
   const write = (code, size) => {

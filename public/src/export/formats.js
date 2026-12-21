@@ -78,6 +78,21 @@ Construct/RPG Maker/lainnya: pakai PNG grid, ukuran sel ${fs}x${fs}.
 `;
 }
 
+/** Mirror every frame horizontally in place (character faces the other way); pivot x is mirrored too. */
+export function mirrorSheet(sheet, meta) {
+  const fs = meta.frameSize;
+  const c = canvas(sheet.width, sheet.height);
+  const g = c.getContext('2d');
+  for (let i = 0; i < meta.count; i++) {
+    const x = (i % meta.cols) * fs, y = Math.floor(i / meta.cols) * fs;
+    g.setTransform(-1, 0, 0, 1, 2 * x + fs, 0);
+    g.drawImage(sheet, x, y, fs, fs, x, y, fs, fs);
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const pivot = meta.pivot ? { ...meta.pivot, x: +(1 - meta.pivot.x).toFixed(4) } : meta.pivot;
+  return { sheet: c, meta: { ...meta, pivot } };
+}
+
 /** Sheet -> frame canvases at `scale` (smooth upscale in 2x steps), optionally flattened onto a colour. */
 function sheetFrames(sheet, meta, scale = 1, background = null) {
   const S = Math.round(meta.frameSize * scale);
