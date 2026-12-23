@@ -82,3 +82,41 @@ export async function deleteAnimation(id) {
   await tx('animations', 'readwrite', (s) => s.delete(id));
   emit('animation-deleted', { id });
 }
+
+// ---- storage management (Pengaturan → Hapus riwayat) ----
+const blobBytes = (rec) => Object.values(rec || {}).reduce((n, v) => n + (v instanceof Blob ? v.size : 0), 0);
+
+/** Per-character usage: [{ char, anims, bytes, errors }] sorted newest first. */
+export async function storageReport() {
+  const [chars, anims] = await Promise.all([listCharacters(), listAnimations()]);
+  const by = new Map(chars.map((c) => [c.id, { char: c, anims: [], bytes: blobBytes(c), errors: 0 }]));
+  const orphans = [];
+  for (const a of anims) {
+    const r = by.get(a.charId);
+    if (!r) { orphans.push(a); continue; }
+    r.anims.push(a); r.bytes += blobBytes(a);
+    if (a.status === 'error') r.errors++;
+  }
+  return { rows: [...by.values()], orphans, total: [...by.values()].reduce((n, r) => n + r.bytes, 0) + orphans.reduce((n, a) => n + blobBytes(a), 0) };
+}
+
+/** Delete many characters (and all their animations) in one go. */
+export async function deleteCharacters(ids) {
+  const set = new Set(ids);
+  const anims = (await listAnimations()).filter((a) => set.has(a.charId));
+  await tx('animations', 'readwrite', (s) => { for (const a of anims) s.delete(a.id); });
+  await tx('characters', 'readwrite', (s) => { for (const id of set) s.delete(id); });
+  for (const id of set) emit('character-deleted', { id });
+}
+
+export async function deleteAnimations(ids) {
+  await tx('animations', 'readwrite', (s) => { for (const id of ids) s.delete(id); });
+  for (const id of ids) emit('animation-deleted', { id });
+}
+
+/** Wipe every character and animation. */
+export async function clearAll() {
+  await tx('animations', 'readwrite', (s) => s.clear());
+  await tx('characters', 'readwrite', (s) => s.clear());
+  emit('cleared', {});
+}

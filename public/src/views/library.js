@@ -5,6 +5,7 @@ import { openSettings } from './settings.js';
 import { openPrepare, openCreateFromText, quickFromPoseSheet } from './newChar.js';
 import { modal, downloadBlob } from '../ui/dom.js';
 import { mirrorFile } from '../export/mirror.js';
+import { openStorage } from './storage.js';
 
 const SAMPLES = [
   { file: 'charlotte.png', name: 'Bloody Charlotte' },
@@ -137,7 +138,7 @@ export async function renderLibrary(root) {
     const ready = mine.filter((a) => a.status === 'ready').length;
     const busy = mine.filter((a) => !['ready', 'error'].includes(a.status)).length;
     grid.append(h('a', { class: 'char-card', href: `#/c/${c.id}` },
-      h('div', { class: 'char-thumb checker' }, h('img', { src: url, alt: c.name })),
+      h('div', { class: 'char-thumb checker' }, h('img', { src: url, alt: c.name, loading: 'lazy', decoding: 'async' })),
       h('div', { class: 'char-info' },
         h('strong', {}, c.name),
         h('span', { class: 'muted' }, `${ready} animasi` + (busy ? ` · ${busy} diproses` : ''))),
@@ -166,7 +167,9 @@ export async function renderLibrary(root) {
         fileIn)),
     keyBanner,
     chars.length ? h('section', {},
-      h('div', { class: 'section-head' }, h('h2', {}, 'Karakter kamu'), h('span', { class: 'muted' }, `${chars.length} karakter`)),
+      h('div', { class: 'section-head' }, h('h2', {}, 'Karakter kamu'),
+        h('div', { class: 'row gap' }, h('span', { class: 'muted' }, `${chars.length} karakter`),
+          h('button', { class: 'btn btn-sm', onclick: openStorage, title: 'Hapus karakter lama agar web tetap ringan' }, '🗑 Hapus riwayat'))),
       grid) : null,
     h('section', {},
       h('div', { class: 'section-head' }, h('h2', {}, 'Coba dengan contoh'), h('span', { class: 'muted' }, 'klik untuk memakai')),

@@ -1,9 +1,10 @@
 import { h, modal, toast } from '../ui/dom.js';
 import { getSettings, saveSettings, VIDEO_MODELS } from '../core/providers.js';
+import { storageSummary, openStorage } from './storage.js';
 
 export function openSettings(onSaved) {
   const s = getSettings();
-  const m = modal('Pengaturan AI');
+  const m = modal('Pengaturan');
   const key = h('input', { type: 'password', value: s.falKey, placeholder: 'xxxxxxxx-xxxx-…:xxxxxxxx', autocomplete: 'off', spellcheck: 'false' });
   const showKey = h('button', { class: 'btn btn-sm', type: 'button', onclick: () => { key.type = key.type === 'password' ? 'text' : 'password'; } }, 'Lihat');
   const modelSel = h('select', {}, Object.entries(VIDEO_MODELS).map(([id, mm]) =>
@@ -39,6 +40,7 @@ export function openSettings(onSaved) {
           '. Disimpan hanya di browser ini (localStorage) dan hanya dikirim ke fal.ai. Jangan pakai di komputer umum.')),
       field('Model video', modelSel, info),
       customBox,
+      storageSummary(() => { m.close(); openStorage(); }),
       h('div', { class: 'row end gap' },
         h('button', { class: 'btn', onclick: () => m.close() }, 'Batal'),
         h('button', {

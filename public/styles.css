@@ -321,3 +321,17 @@ input.num { width: 100%; }
 .mirror-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .mirror-arrow { font-size: 22px; opacity: .6; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
+
+/* ---- storage / hapus riwayat */
+.btn-danger-outline { border-color: rgba(180, 55, 60, .6); color: #f08a8e; }
+.btn-danger-outline:hover { background: rgba(180, 55, 60, .15); }
+.btn-danger:disabled { opacity: .45; }
+.store-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.store-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm, 8px); background: var(--bg2); }
+.store-stat strong { font-size: 18px; }
+.store-list { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow: auto; padding-right: 4px; }
+.store-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm, 8px); cursor: pointer; }
+.store-row:hover { border-color: var(--line2); background: rgba(255, 255, 255, .02); }
+.store-row img { width: 44px; height: 44px; object-fit: contain; border-radius: 6px; flex: none; }
+.store-row input { width: 18px; height: 18px; flex: none; accent-color: #b4373c; }
+.store-size { flex: none; opacity: .85; }
